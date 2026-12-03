@@ -1,0 +1,1 @@
+When you share your ratings and haven't set a name yet, the app now asks for one, so the host knows whose scores are whose.
