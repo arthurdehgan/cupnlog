@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat
 import app.cupnlog.data.NearbyExchange
 import app.cupnlog.data.ShareCodec
 import app.cupnlog.data.nearbyRuntimePermissions
+import app.cupnlog.ui.components.NamePromptDialog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -61,6 +62,7 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
     val status by state.status.collectAsState()
     val sent by state.sent.collectAsState()
     val received by state.received.collectAsState()
+    val myName by vm.myName.collectAsState()
 
     val listener = remember {
         object : NearbyExchange.Listener {
@@ -70,6 +72,12 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
                 val current = vm.history.value.firstOrNull { it.id == sessionId }
                 if (current == null) {
                     state.status.value = "This session no longer exists."
+                    return
+                }
+                // A name is required: it is stamped into the shared ratings so
+                // the host knows whose scores are whose.
+                if (vm.myName.value.isBlank()) {
+                    state.status.value = "Enter your name to send your ratings."
                     return
                 }
                 val raterId = vm.myId.value.ifBlank {
@@ -130,8 +138,11 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
         }
     }
 
-    LaunchedEffect(Unit) {
-        vm.ensureMyId()
+    LaunchedEffect(Unit) { vm.ensureMyId() }
+
+    // Only look for the host once a name is set: the ratings we send carry it.
+    LaunchedEffect(myName.isNotBlank()) {
+        if (myName.isBlank()) return@LaunchedEffect
         val granted = permissions.isEmpty() ||
             permissions.all {
                 ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
@@ -249,11 +260,10 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
             // QR fallback: this device's ratings as a code the host can scan.
             // The QR itself lives on its own screen, opened on demand.
             val myId by vm.myId.collectAsState()
-            val myName by vm.myName.collectAsState()
             val shareNotes by vm.shareNotes.collectAsState()
             val myRatingsEncode = remember(session, myId, myName, shareNotes) {
                 val raterId = myId.ifBlank { session.ratings.firstOrNull()?.raterId.orEmpty() }
-                if (raterId.isBlank()) null
+                if (raterId.isBlank() || myName.isBlank()) null
                 else ShareCodec.encodeRatings(session, raterId, myName, shareNotes)
             }
             if (myRatingsEncode != null) {
@@ -289,6 +299,19 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
             ) { Text("Cancel") }
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    // Sharing carries the rater's name; ask for it once if it isn't set yet.
+    if (myName.isBlank()) {
+        NamePromptDialog(
+            initialName = myName,
+            title = "Your name",
+            text = "Others need your name to tell whose ratings are whose. It travels " +
+                "with the ratings you share.",
+            confirmLabel = "Continue",
+            onConfirm = { vm.setMyName(it) },
+            onDismiss = { vm.handleBack() },
+        )
     }
 }
 
