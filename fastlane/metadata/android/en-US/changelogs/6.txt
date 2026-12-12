@@ -1,0 +1,1 @@
+Your cuppings now run on a shared Android/iOS codebase (Compose Multiplatform). Nothing changes on Android: your history, share codes and settings all carry over exactly as before, and iOS support is in progress.
