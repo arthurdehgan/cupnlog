@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// Thin Android entry module: MainActivity, CupnlogApplication, the manifest and
+// launcher resources. All UI/domain code lives in :shared (Compose Multiplatform);
+// this module only wires the platform entry points to it. AGP 9 built-in Kotlin
+// applies here too, so there is deliberately no org.jetbrains.kotlin.android plugin.
 android {
     namespace = "app.cupnlog"
     compileSdk = 37
@@ -37,24 +41,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.datastore.preferences)
-
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-
-    implementation(libs.zxing.core)
-    implementation(libs.zxing.android.embedded)
-    implementation(libs.nearby.connections)
-
-    debugImplementation(libs.androidx.compose.ui.tooling)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.json)
 }

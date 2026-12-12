@@ -9,6 +9,9 @@
 .cxx
 local.properties
 app/build
+shared/build
+iosApp/build/
+**/xcuserdata/
 app/release/
 sdcard/
 .kilo

@@ -1,9 +1,20 @@
 [versions]
-agp = "9.5.1"
+# AGP 9.3.1 (downgraded from 9.5.1 on ios_port): Kotlin 2.4.21's KMP plugin officially
+# supports AGP only up to 9.3.1 (multiplatform compatibility guide). Revisit when the
+# Kotlin/AGP pair moves again.
+agp = "9.3.1"
 kotlin = "2.4.21"
+# JetBrains Compose Multiplatform plugin. 1.12.2 is the documented pairing for
+# Kotlin 2.4.21 and needs only compileSdk 37 (1.13 requires 37.1). Material3 rides
+# its own JetBrains version line (1.12.0-alpha03 is the 1.12.2 companion).
+composeMultiplatform = "1.12.2"
+composeMaterial3 = "1.12.0-alpha03"
+# material-icons-extended is frozen at 1.7.3 upstream ("use explicitly or migrate to
+# Material Symbols"); the ImageVector APIs this app uses are stable across versions.
+composeIcons = "1.7.3"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
-lifecycleViewmodelCompose = "2.11.0"
+lifecycle = "2.11.0"
 datastorePreferences = "1.3.0"
 composeBom = "2026.09.00"
 junit = "4.13.2"
@@ -13,11 +24,15 @@ zxingCore = "3.5.3"
 zxingEmbedded = "4.3.0"
 # Phase 4 one-shot local wireless exchange (host collect + broadcast).
 nearbyConnections = "19.3.0"
+# Multiplatform JSON for the history/share codecs (replaces org.json in common code).
+serializationJson = "1.11.0"
+coroutines = "1.10.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
-androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleViewmodelCompose" }
+androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
@@ -26,17 +41,32 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
-# QR generation: pure-Java core, no camera dependencies (BitMatrix → Canvas).
+# QR generation: pure-Java core, no camera dependencies (BitMatrix -> Canvas). Android only.
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
-# In-app scanner: own surface, handles the CAMERA runtime permission, offline.
+# In-app scanner: own surface, handles the CAMERA runtime permission, offline. Android only.
 zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
-# Phase 4: peer-to-peer wireless exchange (no backend, no internet).
+# Phase 4: peer-to-peer wireless exchange (no backend, no internet). Android only.
 nearby-connections = { group = "com.google.android.gms", name = "play-services-nearby", version.ref = "nearbyConnections" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
+# Compose Multiplatform artifacts for commonMain (the org.jetbrains.compose plugin's
+# compose.* accessors are deprecated strings pinned to old versions).
+compose-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
+compose-animation = { group = "org.jetbrains.compose.animation", name = "animation", version.ref = "composeMultiplatform" }
+compose-material3 = { group = "org.jetbrains.compose.material3", name = "material3", version.ref = "composeMaterial3" }
+compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
+compose-ui-graphics = { group = "org.jetbrains.compose.ui", name = "ui-graphics", version.ref = "composeMultiplatform" }
+compose-material-icons-extended = { group = "org.jetbrains.compose.material", name = "material-icons-extended", version.ref = "composeIcons" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # Same org.json API as the Android runtime, for pure-JVM tests of the history codec.
 json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+# AGP 9's KMP library plugin for the shared module (replaces com.android.library + androidTarget).
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 # Required since Kotlin 2.0 whenever Compose is enabled; version tracks the Kotlin compiler.
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

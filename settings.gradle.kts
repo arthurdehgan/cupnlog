@@ -21,4 +21,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CupNLog"
-include(":app")
+// :app is the thin Android entry module (MainActivity + manifest + resources);
+// :shared holds all common/domain/UI code plus Android/iOS actuals.
+include(":app", ":shared")

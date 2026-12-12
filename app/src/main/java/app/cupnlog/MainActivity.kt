@@ -5,7 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cupnlog.ui.CuppingApp
+import app.cupnlog.ui.CuppingViewModel
 import app.cupnlog.ui.theme.CupnlogTheme
 
 class MainActivity : ComponentActivity() {
@@ -14,9 +18,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         forwardIncomingLink(intent)
+        val app = application as CupnlogApplication
         setContent {
+            // The shared view model, built from the application-held repository
+            // and deep-link holder; retained by the activity's ViewModelStore.
+            val vm: CuppingViewModel = viewModel(
+                factory = object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                        CuppingViewModel(app.repository, app.pendingIncomingLink) as T
+                },
+            )
             CupnlogTheme {
-                CuppingApp()
+                CuppingApp(vm) { finish() }
             }
         }
     }
