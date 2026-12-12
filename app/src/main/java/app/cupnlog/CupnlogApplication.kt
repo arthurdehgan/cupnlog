@@ -1,17 +1,15 @@
 package app.cupnlog
 
 import android.app.Application
+import app.cupnlog.data.AndroidCuppingRepository
 import app.cupnlog.data.CuppingRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** An incoming deep link with a sequence number, so every consumer can dedup. */
-data class IncomingLink(val seq: Long, val text: String)
-
 class CupnlogApplication : Application() {
 
-    val repository: CuppingRepository by lazy { CuppingRepository(this) }
+    val repository: CuppingRepository by lazy { AndroidCuppingRepository(this) }
 
     /**
      * Incoming deep-link text, posted by MainActivity (onCreate / onNewIntent).

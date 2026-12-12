@@ -34,4 +34,4 @@ jobs:
       - name: Build & unit test
         run: |
           gradle :app:assembleDebug --stacktrace
-          gradle :app:testDebugUnitTest --stacktrace
+          gradle :shared:testAndroidHostTest --stacktrace

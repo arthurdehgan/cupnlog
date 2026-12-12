@@ -9,25 +9,59 @@
 - CLI builds **do work locally**: the machine has JDK 17 (Temurin), Gradle 9.6.0 (`C:\Gradle\...`, `gradle` on PATH) and the Android SDK (`C:\Users\Arthur\AppData\Local\Android\Sdk`, via `local.properties`). The Gradle **wrapper is committed** (`gradlew`, `gradlew.bat`, `gradle/wrapper/*`), so `.\gradlew :app:assembleDebug` works; the installed `gradle` works too. (Full machine/toolchain details live in the global `~/.config/opencode/AGENTS.md`; the emulator AVD `cofcup_test` is used for manual runs.)
 - CI (`.github/workflows/build.yml`) installs JDK 17 (Temurin) + Android SDK + Gradle 9.6.0, then runs:
   - `gradle :app:assembleDebug`
-  - `gradle :app:testDebugUnitTest`
-- Unit tests (pure JUnit, `app/src/test`, run all): `CuppingMathTest`,
+  - `gradle :shared:testAndroidHostTest`
+- Unit tests (kotlin.test, `shared/src/commonTest`, run all): `CuppingMathTest`,
   `CupColorsTest`, `HistoryCodecTest`, `BlindRedactionTest`, `PlanConversionTest`,
   `CupMatchTest`, `CupRatingTest`, `ShareCodecTest`, `RatingAverageTest`,
-  `RatingMergeTest`. A single class can be selected with
-  `--tests "app.cupnlog.CuppingMathTest"`. `HistoryCodecTest` and
-  `ShareCodecTest` use the test-only `org.json:json` dependency (same API as the
-  Android runtime).
+  `RatingMergeTest` (97 tests). A single class can be selected with
+  `./gradlew :shared:testAndroidHostTest --tests "app.cupnlog.CuppingMathTest"`.
+  iOS compilation checks: `./gradlew :shared:compileKotlinIosArm64
+  :shared:compileKotlinIosSimulatorArm64` (klibrary only — framework linking
+  and `:shared:iosSimulatorArm64Test` need Xcode).
 
 ## Toolchain quirks
 
-- **AGP 9.5.1 / Gradle 9.6 / compileSdk 37 / built-in Kotlin**: there is intentionally **no `org.jetbrains.kotlin.android` plugin**. Do not add it — KGP-android requires opting out of the new DSL (`android.builtInKotlin=false` + `android.newDsl=false`) and would break sync.
+- **AGP / Gradle 9.6 / compileSdk 37 / built-in Kotlin**: there is intentionally **no `org.jetbrains.kotlin.android` plugin** anywhere. Do not add it — KGP-android requires opting out of the new DSL (`android.builtInKotlin=false` + `android.newDsl=false`) and would break sync. On the `ios_port` branch AGP is **9.3.1** (downgraded from 9.5.1): Kotlin 2.4.21's KMP plugin officially supports AGP only up to 9.3.1.
 - The Compose compiler **must** stay explicitly applied (`libs.plugins.compose.compiler`, `org.jetbrains.kotlin.plugin.compose`), and its `kotlin = "use"` version (2.4.21 in `gradle/libs.versions.toml`) must be bumped together with any Kotlin version change.
-- All versions live in `gradle/libs.versions.toml`; Compose artifacts resolve through the BOM `2026.09.00` (no versions on Compose deps). ZXing is split on purpose: `com.google.zxing:core` (pure Java, QR BitMatrix → Canvas, no camera deps) for generation and `com.journeyapps:zxing-android-embedded` (own surface, handles the CAMERA runtime permission) for the in-app scanner.
+- All versions live in `gradle/libs.versions.toml`. On the `ios_port` branch Compose comes from JetBrains Compose Multiplatform (`org.jetbrains.compose.*` coordinates at the plugin version; no BOM in `:shared` — the BOM entry remains only for the thin `:app` module's own deps if needed). ZXing is split on purpose: `com.google.zxing:core` (pure Java, QR BitMatrix → Canvas, no camera deps) for generation and `com.journeyapps:zxing-android-embedded` (own surface, handles the CAMERA runtime permission) for the in-app scanner — both Android-only (`:shared` androidMain).
+
+## Compose Multiplatform port (`ios_port` branch)
+
+- Modules: `:shared` (KMP + CMP: `org.jetbrains.kotlin.multiplatform` +
+  `com.android.kotlin.multiplatform.library` + `org.jetbrains.compose`, targets
+  android + iosArm64 + iosSimulatorArm64 static framework `shared`),
+  `:app` (thin Android entry: MainActivity/CupnlogApplication/manifest/res —
+  kept named `:app` so `:app:assembleDebug`, CI and F-Droid keep working),
+  `iosApp/` (SwiftUI host sources; the `.xcodeproj` is created in Xcode, see
+  `iosApp/iosApp/iOSApp.swift` header — framework linking needs Xcode).
+- All screens/domain live in `:shared/src/commonMain`. Platform services are
+  `expect`/`actual`: `data/Platform.kt` (clock, date formatting, zlib),
+  `data/CuppingRepository.kt` (interface; Android actual = the DataStore store,
+  iOS actual = NSUserDefaults with the same keys), `data/NearbyExchange.kt`
+  (interface; Android actual wraps Nearby Connections, iOS reports
+  unavailable), `ui/PlatformUi.kt` (back handler, step effects, keep-screen-on,
+  QR image, share/clipboard, app icon, version info, camera preview,
+  permission launcher/granted checks, dialog properties),
+  `ui/theme/Theme.kt` (`platformColorScheme` expect).
+- Common replacements that must stay byte/behaviour-compatible: JSON codecs on
+  kotlinx-serialization (same wire format as the old org.json code — histories
+  and share codes stay interchangeable), zlib+base64url envelope (Android
+  `java.util.zip` BEST_COMPRESSION ≡ iOS zlib level 9), exact-binary `round2`
+  (`data/Platform.kt` `roundToHundredths`, replicates `BigDecimal(Double)`
+  half-up without java.math), monotonic timer via `TimeSource.Monotonic`.
+- iOS stubs (honest placeholders, QR/paste paths fully work): QR scan
+  (AVFoundation later), QR encode render, Nearby exchange, chime/vibration,
+  share sheet (copies to clipboard), launcher icon (drawn placeholder).
+  `MainViewController` in `:shared` iosMain is the entry point; incoming
+  deep links still need Swift-side forwarding into the view model.
+- When Android behaviour must change, change the androidMain actual — common
+  code paths are shared with iOS. Merge validated shared changes to `main`;
+  iOS-specific divergence stays on this branch.
 
 ## Domain invariants — cupping maths
 
 - Every displayed amount must come from `data/CuppingMath.kt` (SCA ratio 8.25 g / 150 ml = 0.055 g/ml; water = cups × cup size). Don't recompute inline in UI.
-- Rounding is **two decimals, half-up** via `BigDecimal.setScale(2, HALF_UP)` (`round2`), per user decision. Do not change precision without asking.
+- Rounding is **two decimals, half-up** (`round2`), per user decision. Do not change precision without asking. (On `ios_port`, `roundToHundredths` in `data/Platform.kt` replicates `BigDecimal(Double).setScale(2, HALF_UP)` exactly in common code; `RatingAverages` uses exact integer hundredths.)
 - Unit tests in `CuppingMathTest.kt` encode exact rounded values. When adding tests, note `BigDecimal(Double)` uses the exact binary value — e.g. `8.255` is not representable and rounds *down*; use representable cases (8.25, 13.75) or deltas.
 - The setup screen and the start-check screen must **not** show a "Coffee total / total to grind" line — the user removed it on purpose (twice). The "Coffee total" line on the past-session detail screen was removed later too (2026-11); no screen shows a coffee total anymore — don't reintroduce it without asking.
 
@@ -58,7 +92,7 @@
 
 ## Persistence & UI structure
 
-- History is a JSON array in **DataStore** (`CuppingRepository`, store `cupnlog_store`, key `history_v1`) parsed with `org.json`; decode failures return an empty list; capped at 200 sessions (`MAX_STORED_SESSIONS`). The same store holds the chime toggles (`sound_on_next_step` on by default, `vibrate_on_next_step` off) and the profile (`my_id` — random UUID generated on first use, `my_name`). There is no Room/DB and no serialization plugin — don't add either for this.
+- History is a JSON array in **DataStore** (`CuppingRepository` interface, Android actual `AndroidCuppingRepository`, store `cupnlog_store`, key `history_v1`) parsed with kotlinx-serialization (same wire format as the old org.json code); decode failures return an empty list; capped at 200 sessions (`MAX_STORED_SESSIONS`). The same store holds the chime toggles (`sound_on_next_step` on by default, `vibrate_on_next_step` off) and the profile (`my_id` — random UUID generated on first use, `my_name`). There is no Room/DB and no serialization plugin — don't add either for this.
 - The `my_name` Settings field must **not** bind straight to the DataStore flow: a disk round-trip per keystroke loses/reorders fast input ("Arthur" → "ruA"). It edits a VM-held synchronous `MutableStateFlow` (`_myName`, hydrated once at init; `setMyName` updates it immediately and persists in the background — live copy untrimmed, stored copy trimmed/capped at `MY_NAME_MAX_LENGTH`). Same pattern applies to any future text field bound to persisted state.
 - The history list doubles as the **planned-setups store**: rows are `SessionStatus.PLANNED` or `DONE` in the same array. Running a planned setup converts that row **in place** on Done (same id/`createdAtMs`, status → DONE) via `plannedSessionId`/`savedSessionId` — it doesn't spawn a second row.
 - Screens are one file per screen in `ui/`, orchestrated by a single `CuppingViewModel` (`Screen` sealed interface + `handleBack()`); no navigation-compose dependency. Multi-step screens carry a `returnTo` so back stays sensible when opened from multiple places (StartCheck, IdentifyCups, ShareSetup, ImportPreview, Scanner, CollectRatings, SendRatings). Settings is reachable from Home and the live-session screens (gear icon); Back returns to the screen it was opened from. Ratings has two entry modes (BY_CUP / BY_CATEGORY) that are session-scoped view-model state, never persisted; leaving Ratings after Done re-persists the edits.
