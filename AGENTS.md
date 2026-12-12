@@ -18,6 +18,12 @@
   iOS compilation checks: `./gradlew :shared:compileKotlinIosArm64
   :shared:compileKotlinIosSimulatorArm64` (klibrary only — framework linking
   and `:shared:iosSimulatorArm64Test` need Xcode).
+- **Device testing is the user's, not the agent's (2026-12-12):** never drive the
+  user's physical device via adb beyond installing — build the APK and push it
+  (`adb install`, uninstalling first only on signature mismatch with the user's
+  OK), then hand over; do not launch, screenshot, tap, or otherwise try to test
+  on the real device. If automated/manual verification on Android is needed, use
+  the emulator (`cofcup_test` AVD) instead.
 
 ## Toolchain quirks
 
