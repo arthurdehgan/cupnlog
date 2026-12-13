@@ -34,6 +34,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -569,70 +570,108 @@ private fun SavedSetupPickerChip(
     }
 }
 
-/** Timer running: the current step's title with the elapsed timer inside a
- *  progress ring (the ring itself fills across the current step), then the
- *  step timeline: where the current row shows the live clock. */
+/** Timer running: hero card with the current step's title, countdown ring and
+ *  active instructions, followed by the full step timeline and a quieter
+ *  "Up next" preview card. */
 @Composable
 private fun RunningContent(plan: CuppingPlan, elapsedSec: Long, current: CuppingStep) {
     val next = CuppingTimeline.nextStep(current)
+    val currentInstruction = if (plan.blind && current.isLast) {
+        blindDoneInstruction(plan.cupCount)
+    } else {
+        current.instruction
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                current.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            if (next != null) {
-                Box(
-                    modifier = Modifier.size(92.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        progress = {
-                            CuppingTimeline.countdownFraction(elapsedSec, current, next)
-                        },
-                        strokeWidth = 6.dp,
-                        modifier = Modifier.size(92.dp),
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        CuppingMath.formatClock(CuppingTimeline.secondsUntil(elapsedSec, next)),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        "Current step",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        current.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
+                if (next != null) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier.size(92.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            progress = {
+                                CuppingTimeline.countdownFraction(elapsedSec, current, next)
+                            },
+                            strokeWidth = 6.dp,
+                            modifier = Modifier.size(92.dp),
+                        )
+                        Text(
+                            CuppingMath.formatClock(CuppingTimeline.secondsUntil(elapsedSec, next)),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                currentInstruction,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
     StepsCard(elapsedSec = elapsedSec, currentStep = current)
 
-    Spacer(modifier = Modifier.height(16.dp))
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                next?.let { "Up next · ${it.title}" } ?: "Cupping complete",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            // This note describes the next step. Keep the same blind-safe Done
-            // copy used by the current-step view, without changing timeline data.
-            val instruction = if (next == null) {
-                "The session has been saved."
-            } else if (plan.blind && next.isLast) {
-                blindDoneInstruction(plan.cupCount)
-            } else {
-                next.instruction
+    if (next != null) {
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Up next \u00b7 ${next.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        CuppingMath.formatClock(next.startSec),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                val nextInstruction = if (plan.blind && next.isLast) {
+                    blindDoneInstruction(plan.cupCount)
+                } else {
+                    next.instruction
+                }
+                Text(
+                    nextInstruction,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(instruction, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
