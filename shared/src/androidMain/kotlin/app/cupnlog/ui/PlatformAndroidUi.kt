@@ -61,6 +61,10 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
  * Behaviour here is the pre-port Android behaviour, moved verbatim.
  */
 
+actual val platformSupportsSetupSharing: Boolean = true
+
+actual val platformSupportsRatingsExchange: Boolean = true
+
 @Composable
 actual fun PlatformBackHandler(onBack: () -> Unit) {
     BackHandler { onBack() }

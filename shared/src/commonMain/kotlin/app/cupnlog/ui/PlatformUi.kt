@@ -7,8 +7,22 @@ import androidx.compose.ui.window.DialogProperties
 /**
  * Platform UI services, as expects with androidMain/iosMain actuals.
  * Common screens call only these hooks, so Android behaviour stays identical
- * while iOS gets honest fallbacks (the QR/paste paths, which are common code).
+ * while iOS can expose only the platform features that are ready.
  */
+
+/**
+ * Whether this platform exposes setup sharing and joining (QR/link share &
+ * scanner/paste join). True on Android; false on iOS v1.0 until native QR
+ * render/scan and deep links land.
+ */
+expect val platformSupportsSetupSharing: Boolean
+
+/**
+ * Whether this platform exposes end-of-session ratings collecting and sending
+ * (Nearby Connections / QR exchange and note-sharing consent). True on Android;
+ * false on iOS v1.0.
+ */
+expect val platformSupportsRatingsExchange: Boolean
 
 /** System back (Android) routed to the view model's back handling; no-op on iOS. */
 @Composable

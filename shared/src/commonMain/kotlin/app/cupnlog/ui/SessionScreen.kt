@@ -712,7 +712,7 @@ private fun FinishedContent(
     }
     // Straight from Done into the phase-4 exchange: the host collects, a guest
     // sends. Same entry points as the past-session detail screen.
-    if (sessionId != null && plan.coffees.isNotEmpty()) {
+    if (platformSupportsRatingsExchange && sessionId != null && plan.coffees.isNotEmpty()) {
         Button(
             onClick = {
                 if (sessionOrigin == SessionOrigin.JOINED) {

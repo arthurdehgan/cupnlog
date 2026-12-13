@@ -125,10 +125,10 @@ enum class RatingField(val label: String) {
     DRY_AROMA("Dry aroma"),
     AROMA("Aroma"),
     FLAVOR("Flavor"),
-    ACIDITY("Acidity"),
-    SWEETNESS("Sweetness"),
     MOUTHFEEL("Mouthfeel"),
     AFTERTASTE("Aftertaste"),
+    ACIDITY("Acidity"),
+    SWEETNESS("Sweetness"),
     OVERALL("Overall"),
 }
 
@@ -137,10 +137,10 @@ fun CupRating.withScore(field: RatingField, value: Int?): CupRating = when (fiel
     RatingField.DRY_AROMA -> copy(dryAroma = value)
     RatingField.AROMA -> copy(aroma = value)
     RatingField.FLAVOR -> copy(flavor = value)
-    RatingField.ACIDITY -> copy(acidity = value)
-    RatingField.SWEETNESS -> copy(sweetness = value)
     RatingField.MOUTHFEEL -> copy(mouthfeel = value)
     RatingField.AFTERTASTE -> copy(aftertaste = value)
+    RatingField.ACIDITY -> copy(acidity = value)
+    RatingField.SWEETNESS -> copy(sweetness = value)
     RatingField.OVERALL -> copy(overall = value)
 }
 
@@ -149,10 +149,10 @@ fun CupRating.scoreFor(field: RatingField): Int? = when (field) {
     RatingField.DRY_AROMA -> dryAroma
     RatingField.AROMA -> aroma
     RatingField.FLAVOR -> flavor
-    RatingField.ACIDITY -> acidity
-    RatingField.SWEETNESS -> sweetness
     RatingField.MOUTHFEEL -> mouthfeel
     RatingField.AFTERTASTE -> aftertaste
+    RatingField.ACIDITY -> acidity
+    RatingField.SWEETNESS -> sweetness
     RatingField.OVERALL -> overall
 }
 

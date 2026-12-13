@@ -83,11 +83,11 @@ For the in-progress iOS target:
 ./gradlew :shared:compileKotlinIosArm64 :shared:compileKotlinIosSimulatorArm64
 ```
 
-Framework linking and running the SwiftUI host (`iosApp/`) require macOS with Xcode — see `iosApp/iosApp/iOSApp.swift` for setup notes.
+Framework linking and running the SwiftUI host (`iosApp/iosApp.xcodeproj`) require macOS with Xcode — open `iosApp/iosApp.xcodeproj`, select your Apple Development Team under Signing & Capabilities, and run.
 
 ## Roadmap
 
-- Finish native iOS integrations (QR scan/render, chimes/haptics, share sheet, deep links, Xcode project)
+- Native iOS group sharing (QR scan/render, share sheet, Universal Links, and ratings exchange)
 - Screen to freely walk the timeline while keeping the session alive mid-cupping (wizard re-entry)
 - Localisation (English UI today)
 

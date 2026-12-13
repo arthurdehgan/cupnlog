@@ -397,20 +397,15 @@ private fun CupRatingEditor(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                listOf(
-                    RatingField.AROMA,
-                    RatingField.FLAVOR,
-                    RatingField.ACIDITY,
-                    RatingField.SWEETNESS,
-                    RatingField.MOUTHFEEL,
-                    RatingField.AFTERTASTE,
-                ).forEach { field ->
-                    RatingSlider(
-                        label = field.label,
-                        value = rating?.scoreFor(field),
-                        onValueChange = { vm.setCupRatingScore(cup, field, it) },
-                    )
-                }
+                RatingField.entries
+                    .filter { it != RatingField.DRY_AROMA && it != RatingField.OVERALL }
+                    .forEach { field ->
+                        RatingSlider(
+                            label = field.label,
+                            value = rating?.scoreFor(field),
+                            onValueChange = { vm.setCupRatingScore(cup, field, it) },
+                        )
+                    }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     "Overall",

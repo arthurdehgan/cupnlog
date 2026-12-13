@@ -30,19 +30,19 @@
 - Modules (merged to `main` in v0.4.0):
   - `:shared` (KMP + CMP: `org.jetbrains.kotlin.multiplatform` + `com.android.kotlin.multiplatform.library` + `org.jetbrains.compose`, targets `android` + `iosArm64` + `iosSimulatorArm64` static framework `shared`).
   - `:app` (thin Android entry: `MainActivity` / `CupnlogApplication` / manifest / launcher resources — kept named `:app` so `:app:assembleDebug`, CI, and F-Droid keep working).
-  - `iosApp/` (SwiftUI host sources: `iOSApp.swift`, `ContentView.swift`, `Info.plist`; `.xcodeproj` is not committed and is created in Xcode — see the header comment in `iosApp/iosApp/iOSApp.swift`).
+  - `iosApp/` (SwiftUI host sources `iOSApp.swift`, `ContentView.swift`, `Info.plist`, `PrivacyInfo.xcprivacy`, `Assets.xcassets` with 1024×1024 `AppIcon`, `Resources/step_ding.wav`, and committed `iosApp.xcodeproj` wired to `:shared:embedAndSignAppleFrameworkForXcode`).
 - All screens and domain logic live in `shared/src/commonMain/kotlin/app/cupnlog/`. Platform services use `expect`/`actual` or interfaces with platform implementations:
   - `data/Platform.kt` (`nowEpochMs`, `formatEpochDateTime`, `zlibDeflate`, `zlibInflateCapped`; common helpers `monotonicNowMs`, `randomUuidString`, `roundToHundredths`, `formatFixed2`).
   - `data/CuppingRepository.kt` (interface; Android = `AndroidCuppingRepository` on DataStore, iOS = `IosCuppingRepository` on `NSUserDefaults` with the same keys).
   - `data/NearbyExchange.kt` (interface + `rememberNearbyExchange` / `nearbyRuntimePermissions` expects; Android = `AndroidNearbyExchange` wrapping Nearby Connections, iOS reports unavailable).
-  - `ui/PlatformUi.kt` (`PlatformBackHandler`, `rememberStepEffects`, `PlatformKeepScreenOn`, `PlatformQrImage`, `rememberShareActions`, `PlatformAppIcon`, `rememberPlatformVersionInfo`, `PlatformCameraPreview`, `rememberPlatformPermissionsLauncher`, `rememberArePermissionsGranted`, `platformDialogProperties`).
+  - `ui/PlatformUi.kt` (`platformSupportsSetupSharing`, `platformSupportsRatingsExchange`, `PlatformBackHandler`, `rememberStepEffects`, `PlatformKeepScreenOn`, `PlatformQrImage`, `rememberShareActions`, `PlatformAppIcon`, `rememberPlatformVersionInfo`, `PlatformCameraPreview`, `rememberPlatformPermissionsLauncher`, `rememberArePermissionsGranted`, `platformDialogProperties`).
   - `ui/theme/Theme.kt` (`platformColorScheme` expect).
 - Common replacements that must stay byte/behaviour-compatible across platforms and older Android releases:
   - JSON codecs (`HistoryCodec`, `ShareCodec`) use `kotlinx-serialization-json`'s DOM API (`Json.parseToJsonElement` / `buildJsonObject`, **no** serialization compiler plugin) with the same wire format as the old `org.json` code — histories and share codes stay interchangeable.
   - `zlib` + base64url envelope (Android `java.util.zip` `BEST_COMPRESSION` ≡ iOS `zlib` `Z_BEST_COMPRESSION` / level 9).
   - Exact-binary `round2` (`data/Platform.kt` `roundToHundredths`, replicates `BigDecimal(Double)` half-up without `java.math`).
   - Monotonic timer via `TimeSource.Monotonic` (`monotonicNowMs()`).
-- iOS stubs (honest placeholders; text/paste share & import paths fully work): QR scan (`AVFoundation` later), QR encode render, Nearby exchange, chime/vibration, share sheet (copies to clipboard), launcher icon (drawn placeholder), `PlatformBackHandler` (no-op), version info (`"iOS (port in progress)" to "—"`). `MainViewController` in `:shared` `iosMain` is the entry point; incoming deep links still need Swift-side forwarding into `CuppingViewModel.handleIncoming`.
+- iOS v1.0 scope (solo cupping): native chimes (`AVAudioPlayer` over bundled `step_ding.wav`), haptics (`UINotificationFeedbackGenerator`), `NSBundle` version info, matching vector `PlatformAppIcon`, `NSUserDefaults` persistence (`PrivacyInfo.xcprivacy` declares `CA92.1`), and `idleTimerDisabled` keep-screen-on are implemented. Group setup sharing and ratings exchange are gated off on iOS via `platformSupportsSetupSharing = false` and `platformSupportsRatingsExchange = false` (`true` on Android) until native iOS QR render/scan, share sheet, deep links, and wireless exchange land. `MainViewController` in `:shared` `iosMain` is the entry point (`MainViewControllerKt.MainViewController()` in Swift).
 - When Android-specific behaviour must change, change the `androidMain` actual — `commonMain` code paths are shared with iOS.
 
 ## Domain invariants — cupping maths

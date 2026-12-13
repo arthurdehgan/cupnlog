@@ -157,15 +157,17 @@ fun HomeScreen(vm: CuppingViewModel) {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            TextButton(
-                onClick = { vm.openScanner() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    "Join a cupping: scan or paste a code",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            if (platformSupportsSetupSharing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = { vm.openScanner() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Join a cupping: scan or paste a code",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             // Spacer(modifier = Modifier.height(8.dp))
             // Text(
@@ -267,11 +269,13 @@ private fun PlannedSetupChip(
                                         label = "Edit",
                                         onClick = { menuOpen = false; onEdit() },
                                     )
-                                    SavedSetupMenuItem(
-                                        icon = Icons.Default.Share,
-                                        label = "Share",
-                                        onClick = { menuOpen = false; onShare() },
-                                    )
+                                    if (platformSupportsSetupSharing) {
+                                        SavedSetupMenuItem(
+                                            icon = Icons.Default.Share,
+                                            label = "Share",
+                                            onClick = { menuOpen = false; onShare() },
+                                        )
+                                    }
                                     SavedSetupMenuItem(
                                         icon = Icons.Default.Delete,
                                         label = "Delete",

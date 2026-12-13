@@ -42,7 +42,7 @@ object CuppingTimeline {
             endSec = STEEP_SECONDS,
         ),
         CuppingStep(
-            title = "Break the crust (smell aromas)",
+            title = "Break the crust",
             instruction = "Put your nose close to the surface and push the crust back " +
                 "three times with the back of a spoon. The released burst of brewed aroma is the " +
                 "strongest the coffee will give. Note the aromas and rate their intensity. " +

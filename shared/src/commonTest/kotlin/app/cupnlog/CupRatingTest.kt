@@ -67,4 +67,21 @@ class CupRatingTest {
     fun unset_score_reads_as_null() {
         assertNull(unrated().scoreFor(RatingField.OVERALL))
     }
+
+    @Test
+    fun category_order_places_acidity_and_sweetness_just_before_overall() {
+        assertEquals(
+            listOf(
+                RatingField.DRY_AROMA,
+                RatingField.AROMA,
+                RatingField.FLAVOR,
+                RatingField.MOUTHFEEL,
+                RatingField.AFTERTASTE,
+                RatingField.ACIDITY,
+                RatingField.SWEETNESS,
+                RatingField.OVERALL,
+            ),
+            RatingField.entries,
+        )
+    }
 }

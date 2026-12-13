@@ -227,7 +227,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
-            if (!planned && session.plan.coffees.isNotEmpty()) {
+            if (platformSupportsRatingsExchange && !planned && session.plan.coffees.isNotEmpty()) {
                 // Phase 4: wireless ratings exchange. Host collects from
                 // tasters; a guest sends its own ratings and gets the merged
                 // results back. QR fallback lives on those screens.
