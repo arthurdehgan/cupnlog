@@ -6,20 +6,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.Test
 
-/** Regression guard: a 16-cup plan must have 16 coffee entries and colours. */
+/** Regression guard: an 8-cup plan must have 8 coffee entries and colours. */
 class CupColorsTest {
 
     private val maxCups = CuppingDraft.MAX_CUPS
 
     @Test
-    fun palette_has_16_entries_matching_MAX_CUPS() {
-        assertEquals(16, maxCups)
+    fun palette_has_8_entries_matching_MAX_CUPS() {
+        assertEquals(8, maxCups)
         assertEquals(maxCups, CupColors.palette.size)
         assertTrue(CupColors.palette.toSet().size == CupColors.palette.size, "Palette colours must be distinct")
     }
 
     @Test
-    fun sixteen_cup_plan_has_16_coffees() {
+    fun eight_cup_plan_has_8_coffees() {
         val plan = CuppingDraft(cupCount = maxCups).toPlan()
         assertEquals(maxCups, plan.coffees.size)
         assertEquals(

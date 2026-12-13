@@ -85,7 +85,7 @@ object ShareCodec {
     private const val MIN_CUP_SIZE = CuppingDraft.MIN_CUP_SIZE   // 100
     private const val MAX_CUP_SIZE = CuppingDraft.MAX_CUP_SIZE   // 400
     private const val MIN_CUPS = CuppingDraft.MIN_CUPS           // 1
-    private const val MAX_CUPS = CuppingDraft.MAX_CUPS           // 16
+    private const val MAX_CUPS = CuppingDraft.MAX_CUPS           // 8
     private const val MIN_SCORE = 1
     private const val MAX_SCORE = 10
 

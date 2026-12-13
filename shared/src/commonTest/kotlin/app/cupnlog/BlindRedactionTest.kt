@@ -27,7 +27,7 @@ class BlindRedactionTest {
 
     @Test
     fun blind_done_instruction_never_mentions_colours_numbers_or_names() {
-        for (count in listOf(1, 4, 16)) {
+        for (count in listOf(1, 4, 8)) {
             val text = blindDoneInstruction(count)
             assertEquals(false, text.contains("colour"))
             assertEquals(false, text.contains("color"))

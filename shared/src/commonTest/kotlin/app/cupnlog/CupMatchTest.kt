@@ -58,7 +58,7 @@ class CupMatchTest {
 
     @Test
     fun distinct_labels_are_all_valid() {
-        assertTrue(CupColors.defaultCoffees(16).invalidLabelIndices().isEmpty())
+        assertTrue(CupColors.defaultCoffees().invalidLabelIndices().isEmpty())
     }
 
     // ------------------------------------------------------------------

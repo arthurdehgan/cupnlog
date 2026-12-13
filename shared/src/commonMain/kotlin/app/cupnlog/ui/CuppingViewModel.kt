@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.cupnlog.IncomingLink
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CupColors
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.CuppingDraft
 import app.cupnlog.data.CuppingPlan
@@ -1371,10 +1372,14 @@ class CuppingViewModel(
             val session = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
                 ?: return@launch
+            val defaults = CupColors.defaultCoffees()
+            val paddedCoffees = List(CuppingDraft.MAX_CUPS) { index ->
+                session.plan.coffees.getOrElse(index) { defaults[index] }
+            }
             _draft.value = CuppingDraft(
                 cupSizeMl = session.plan.cupSizeMl,
-                cupCount = session.plan.cupCount,
-                coffees = session.plan.coffees,
+                cupCount = session.plan.cupCount.coerceIn(CuppingDraft.MIN_CUPS, CuppingDraft.MAX_CUPS),
+                coffees = paddedCoffees,
                 sessionName = session.plan.sessionName,
                 blind = session.blind,
             )

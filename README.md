@@ -6,7 +6,7 @@ A free, open-source coffee cupping app (Android today, built on a shared Compose
 
 ### Set up and run a session
 
-- Start a timer immediately, or set up a cupping with 1–16 coffees and a cup
+- Start a timer immediately, or set up a cupping with 1–8 coffees and a cup
   size. Cup 'n Log calculates the coffee amount from the SCA ratio of 8.25 g
   per 150 ml.
 - Give coffees names, labels, and colors, or make the session blind. Setups

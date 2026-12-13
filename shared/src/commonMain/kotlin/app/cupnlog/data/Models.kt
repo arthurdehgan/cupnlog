@@ -23,7 +23,7 @@ data class CoffeeEntry(
     }
 }
 
-/** Sixteen distinct colours, one per possible coffee, used to mark the cups. */
+/** Eight distinct colours, one per possible coffee, used to mark the cups. */
 object CupColors {
     val palette: List<Long> = listOf(
         0xFFFF5252L, // red
@@ -32,16 +32,8 @@ object CupColors {
         0xFF43A047L, // green
         0xFF26A69AL, // teal
         0xFF42A5F5L, // blue
-        0xFF5C6BC0L, // indigo
         0xFFAB47BCL, // purple
         0xFFF06292L, // pink
-        0xFF795548L, // brown
-        0xFF90A4AEL, // grey
-        0xFF26C6DAL, // cyan
-        0xFFFF7043L, // deep orange
-        0xFFAEEA00L, // lime
-        0xFF7E57C2L, // deep purple
-        0xFF455A64L, // dark slate
     )
 
     fun defaultCoffees(count: Int = palette.size): List<CoffeeEntry> =
@@ -75,7 +67,7 @@ data class CuppingDraft(
         const val MIN_CUP_SIZE = 100
         const val MAX_CUP_SIZE = 400
         const val MIN_CUPS = 1
-        const val MAX_CUPS = 16
+        const val MAX_CUPS = 8
     }
 }
 

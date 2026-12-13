@@ -106,11 +106,11 @@ class ShareCodecTest {
     }
 
     @Test
-    fun sixteenCups_fitInQrGuard() {
-        val encode = encoded(session(cupCount = 16, coffees = CupColors.defaultCoffees(16)))
+    fun eightCups_fitInQrGuard() {
+        val encode = encoded(session(cupCount = 8, coffees = CupColors.defaultCoffees(8)))
         assertTrue(encode.fitsQr)
         assertTrue(encode.url.length <= ShareCodec.QR_SAFE_URL_CHARS)
-        assertEquals(16, decodeSetup(encode.url).coffees.size)
+        assertEquals(8, decodeSetup(encode.url).coffees.size)
     }
 
     // ------------------------------------------------------------------
@@ -218,7 +218,7 @@ class ShareCodecTest {
         )
         assertEquals(
             ShareError.INVALID_DATA,
-            decodeError(payload("""{"v":1,"kind":"setup","sid":"x","ml":150,"cups":17}""")),
+            decodeError(payload("""{"v":1,"kind":"setup","sid":"x","ml":150,"cups":9}""")),
         )
     }
 
