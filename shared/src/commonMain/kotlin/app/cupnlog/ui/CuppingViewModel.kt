@@ -16,6 +16,7 @@ import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.ShareCodec
+import app.cupnlog.data.isRated
 import app.cupnlog.data.reveal
 import app.cupnlog.data.matchAndReveal
 import app.cupnlog.data.toCompleted
@@ -417,15 +418,13 @@ class CuppingViewModel(
     /** Number of cups in the live plan, or 0 when no session is live. */
     private fun liveCupCount(): Int = _live.value?.plan?.cupCount ?: 0
 
-    /** The in-progress rating for a cup, or an unrated placeholder. */
-    private fun ratingFor(cup: Int): CupRating =
-        _myRatings.value[cup] ?: CupRating(cup = cup, raterId = "")
-
-    /** Sets one score field (1–10) for one cup; edits live in the VM only. */
-    fun setCupRatingScore(cup: Int, field: RatingField, value: Int) {
+    /** Sets (or clears when null) one score field (1–10) for one cup; edits live in the VM only. */
+    fun setCupRatingScore(cup: Int, field: RatingField, value: Int?) {
         if (cup !in 0 until liveCupCount()) return
-        _myRatings.update {
-            it + (cup to ratingFor(cup).withScore(field, value.coerceIn(1, 10)))
+        val bounded = value?.coerceIn(1, 10)
+        _myRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = "")).withScore(field, bounded)
+            if (updated.isRated) current + (cup to updated) else current - cup
         }
     }
 
@@ -445,7 +444,10 @@ class CuppingViewModel(
     /** Sets a cup's free-text notes, capped at 500 characters. */
     fun setCupRatingNotes(cup: Int, notes: String) {
         if (cup !in 0 until liveCupCount()) return
-        _myRatings.update { it + (cup to ratingFor(cup).copy(notes = notes.take(500))) }
+        _myRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = "")).copy(notes = notes.take(500))
+            if (updated.isRated) current + (cup to updated) else current - cup
+        }
     }
 
     /** Drops a cup's rating entirely (back to "not rated"). */

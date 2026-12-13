@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -41,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,9 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,10 +71,11 @@ import app.cupnlog.data.isRated
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ConfirmDialog
+import app.cupnlog.ui.components.LiveSessionModeSwitcher
+import app.cupnlog.ui.components.ScorePickerBar
 import app.cupnlog.ui.components.StatLine
 import app.cupnlog.ui.components.SwatchCircle
 import app.cupnlog.ui.components.displaySessionName
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,15 +120,6 @@ fun SessionScreen(vm: CuppingViewModel) {
                     }
                 },
                 actions = {
-                    // "Rate" only exists once the timer is running: the pre-start
-                    // "Cupping" screen (with a setup picked) has nothing to rate yet.
-                    if (running && session.plan.cupCount > 0) {
-                        AssistChip(
-                            onClick = { vm.openRatings() },
-                            label = { Text("Rate") },
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                    }
                     IconButton(onClick = { vm.openSettings() }) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -206,6 +193,15 @@ fun SessionScreen(vm: CuppingViewModel) {
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
+            if (running && session.plan.cupCount > 0) {
+                LiveSessionModeSwitcher(
+                    isRatingTab = false,
+                    finished = finished,
+                    onSelectTimeline = {},
+                    onSelectRate = { vm.openRatings() },
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             when {
                 finished -> {
                     // The Finished screen reads the reveal state from the saved
@@ -484,9 +480,9 @@ private fun ReadyToStartContent(
 private fun DryAromaPreparationRow(
     label: String,
     score: Int?,
-    onScore: (Int) -> Unit,
+    onScore: (Int?) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -498,15 +494,11 @@ private fun DryAromaPreparationRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = (score ?: 5).toFloat(),
-            onValueChange = { onScore(it.roundToInt()) },
-            valueRange = 1f..10f,
-            steps = 8,
-            modifier = Modifier.semantics {
-                contentDescription = "Dry aroma intensity for $label"
-                stateDescription = score?.let { "$it out of 10" } ?: "Not rated"
-            },
+        Spacer(modifier = Modifier.height(6.dp))
+        ScorePickerBar(
+            value = score,
+            onValueChange = onScore,
+            labelForAccessibility = "Dry aroma intensity for $label",
         )
     }
 }
