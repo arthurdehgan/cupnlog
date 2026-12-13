@@ -133,7 +133,7 @@ fun LabelScreen(vm: CuppingViewModel) {
             }
 
             Button(
-                onClick = { vm.openStartCheck() },
+                onClick = { vm.startLiveSession(returnTo = Screen.LabelCoffees) },
                 enabled = invalidLabels.isEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()

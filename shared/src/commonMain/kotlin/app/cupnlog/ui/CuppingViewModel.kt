@@ -44,11 +44,6 @@ sealed interface Screen {
     data object Home : Screen
     data object Setup : Screen
     data object LabelCoffees : Screen
-
-    /** `returnTo` keeps `handleBack()` sensible when StartCheck is opened
-     *  directly (e.g. running a saved setup) instead of through the setup flow. */
-    data class StartCheck(val returnTo: Screen? = null) : Screen
-
     data object LiveSession : Screen
     data object Ratings : Screen
 
@@ -70,7 +65,7 @@ sealed interface Screen {
      * Phase 3 share: renders the saved setup's QR (https App Link), with
      * share-as-text / copy-link / bare-code fallbacks. `returnTo` keeps
      * `handleBack()` sensible: the screen is opened from Home's saved-setup
-     * chips (and later from Setup/StartCheck).
+     * chips or the pre-pour Preparation screen.
      */
     data class ShareSetup(val sessionId: String, val returnTo: Screen) : Screen
 
@@ -163,6 +158,8 @@ data class LiveSession(
      * reachable to swap or cancel a pick.
      */
     val fromQuickStart: Boolean = false,
+    /** Where Back from the unstarted Preparation screen returns. */
+    val preStartReturnTo: Screen = Screen.Home,
 )
 
 class CuppingViewModel(
@@ -211,15 +208,6 @@ class CuppingViewModel(
      */
     private val _pendingMatch = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val pendingMatch: StateFlow<Map<Int, Int>> = _pendingMatch.asStateFlow()
-
-    /**
-     * Id of the planned row the current StartCheck screen is about to run (set
-     * when a saved-setup chip or a "Run this setup" button was tapped). While
-     * this is non-null, StartCheck hides its "Save setup" action: the row
-     * already exists and the run will convert it on Done.
-     */
-    private val _plannedRunSource = MutableStateFlow<String?>(null)
-    val plannedRunSource: StateFlow<String?> = _plannedRunSource.asStateFlow()
 
     /**
      * Id of the planned row being edited: a Home-chip edit loads its draft and
@@ -544,16 +532,8 @@ class CuppingViewModel(
      *  edit/run must not leak its coffees into the new setup. */
     fun openSetup() {
         editingPlannedSessionId = null
-        _plannedRunSource.value = null
         _draft.value = CuppingDraft()
         _screen.value = Screen.Setup
-    }
-
-    fun openStartCheck() {
-        // The guided flow reaches StartCheck through LabelCoffees; a planned-run
-        // StartCheck is opened directly by [startPlannedRun] and never gets here.
-        _plannedRunSource.value = null
-        _screen.value = Screen.StartCheck(returnTo = Screen.LabelCoffees)
     }
 
     fun openHistory() {
@@ -621,36 +601,20 @@ class CuppingViewModel(
                 _screen.value = Screen.Setup
                 true
             }
-            is Screen.StartCheck -> {
-                val fromPlannedRun = _plannedRunSource.value != null
-                if (fromPlannedRun) {
-                    // "Back" on a planned-run check is not the discard contract
-                    // that ends a session; it simply leaves the run, and the
-                    // planned row stays intact for later.
-                    _plannedRunSource.value = null
-                }
-                // Leaving StartCheck backwards abandons any unstarted run
-                // still in memory (e.g. after returning here from the
-                // pre-start screen); a fresh start recreates it from the draft.
-                _live.value?.let { if (it.startedAtMs == null && !it.finished) resetLiveSession() }
-                _screen.value = current.returnTo ?: Screen.LabelCoffees
-                true
-            }
             Screen.LiveSession -> {
                 val session = _live.value
                 val startedAndNotFinished =
                     session != null && session.startedAtMs != null && !session.finished
-                val freshUnstartedSetup =
-                    session != null && session.startedAtMs == null && !session.finished &&
-                        session.plan.cupCount > 0 && session.plannedSessionId == null
+                val unstarted =
+                    session != null && session.startedAtMs == null && !session.finished
                 when {
                     startedAndNotFinished -> _showLeaveDialog.value = true
-                    // Back from an unstarted run that carries a fresh setup
-                    // (the guided flow's just-created one) returns to the
-                    // ready-to-cup screen, where the setup can still be saved;
-                    // nothing is discarded yet.
-                    freshUnstartedSetup ->
-                        _screen.value = Screen.StartCheck(returnTo = Screen.LabelCoffees)
+                    unstarted -> {
+                        val returnTo = session.preStartReturnTo
+                        resetLiveSession()
+                        _screen.value = returnTo
+                        if (returnTo == Screen.Home) popQueuedIncoming()
+                    }
                     else -> discardLiveSession()
                 }
                 true
@@ -725,29 +689,22 @@ class CuppingViewModel(
     // Live session
     // ------------------------------------------------------------------
 
-    /** Called from the "Start cupping" button on the pre-start screen. */
-    fun startLiveSession() {
+    /** Enters the pre-pour Preparation screen for the current draft. */
+    fun startLiveSession(returnTo: Screen = Screen.LabelCoffees) {
         val current = _live.value
-        val plannedId = _plannedRunSource.value ?: editingPlannedSessionId
-        val resumePreparation = current != null && current.startedAtMs == null &&
-            !current.finished && current.plan == _draft.value.toPlan() &&
-            current.plannedSessionId == plannedId
-        // (Re)create for every (re)start of an unstarted run: returning from
-        // the pre-start screen to StartCheck keeps preparation only when its
-        // plan is unchanged. Editing the draft creates a fresh session; a
-        // running or finished session is never touched here.
+        val plannedId = editingPlannedSessionId
         if (current == null || current.startedAtMs == null) {
-            if (!resumePreparation) {
-                _live.value = LiveSession(
-                    plan = _draft.value.toPlan(),
-                    // Run started from a planned row: Done converts that row in place.
-                    plannedSessionId = plannedId,
-                )
-                _elapsedMs.value = 0
-                announcedStepStartSec = 0
-                _myRatings.value = emptyMap()
-                _ratingMode.value = RatingMode.BY_CUP
-            }
+            _live.value = LiveSession(
+                plan = _draft.value.toPlan(),
+                // Run started from an edited planned row: Done converts that row in place.
+                plannedSessionId = plannedId,
+                preStartReturnTo = returnTo,
+            )
+            _elapsedMs.value = 0
+            announcedStepStartSec = 0
+            _myRatings.value = emptyMap()
+            _ratingMode.value = RatingMode.BY_CUP
+            liveBeforeSelection = null
         }
         _screen.value = Screen.LiveSession
     }
@@ -767,7 +724,6 @@ class CuppingViewModel(
         // Quick-start has no saved setup behind it, ever; a stale unstarted
         // run left over from earlier navigation is replaced, not resurrected.
         if (current == null || current.startedAtMs == null) {
-            _plannedRunSource.value = null
             _live.value = LiveSession(
                 plan = CuppingPlan(
                     cupSizeMl = _draft.value.cupSizeMl,
@@ -775,11 +731,13 @@ class CuppingViewModel(
                     coffees = emptyList(),
                 ),
                 fromQuickStart = true,
+                preStartReturnTo = Screen.Home,
             )
             _elapsedMs.value = 0
             announcedStepStartSec = 0
             _myRatings.value = emptyMap()
             _ratingMode.value = RatingMode.BY_CUP
+            liveBeforeSelection = null
         }
         _screen.value = Screen.LiveSession
     }
@@ -1249,52 +1207,61 @@ class CuppingViewModel(
     }
 
     /**
-     * "Share setup" on Ready to cup. Running an existing saved setup: its row
-     * exists: share that id directly (no duplicate row). Otherwise save the
-     * draft first (same-row overwrite on an edit, a new planned row otherwise)
-     * and share the saved row. Back/Done on the share screen returns to the
-     * Ready-to-cup screen this was opened from.
+     * "Share setup" from the pre-pour Preparation screen. When running an
+     * existing saved setup, shares that id directly without duplicating it;
+     * otherwise persists the draft as a planned row and links it to the
+     * unstarted live session (preserving dry-aroma and shuffle preparation) so
+     * Done converts that shared row in place.
      */
-    fun shareSetupFromStartCheck() {
-        val current = _screen.value
-        val source = _plannedRunSource.value
-        if (source != null) {
-            _screen.value = Screen.ShareSetup(sessionId = source, returnTo = current)
+    fun shareSetupFromPreparation() {
+        val live = _live.value ?: return
+        val existingId = live.plannedSessionId
+        if (existingId != null) {
+            _screen.value = Screen.ShareSetup(sessionId = existingId, returnTo = Screen.LiveSession)
             return
         }
         viewModelScope.launch {
             val id = persistDraftAsPlanned()
             editingPlannedSessionId = null
-            // The draft is persisted: void any unstarted run still holding it
-            // in memory (same contract as [saveSetup]).
-            _live.value?.let { if (it.startedAtMs == null && !it.finished) resetLiveSession() }
-            // resetLiveSession clears the run source, so point it at the row we
-            // just shared: the run that follows must convert THAT row on Done,
-            // otherwise guests' copies (sessionRef = this id) can never match.
-            _plannedRunSource.value = id
-            _screen.value = Screen.ShareSetup(sessionId = id, returnTo = current)
+            _live.update { current ->
+                if (current != null && current.startedAtMs == null && !current.finished) {
+                    current.copy(plannedSessionId = id)
+                } else {
+                    current
+                }
+            }
+            _screen.value = Screen.ShareSetup(sessionId = id, returnTo = Screen.LiveSession)
         }
     }
 
     /** Tap on a Home saved-setup chip (or "Run this setup" on the detail):
-     *  loads the planned plan into the draft and jumps straight to StartCheck,
-     *  with its existing "one big Start button" contract. */
+     *  loads the planned plan into the draft and opens the pre-pour Preparation screen. */
     fun startPlannedRun(sessionId: String, backTo: Screen = Screen.Home) {
         if (_live.value != null) return
         viewModelScope.launch {
             val session = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
                 ?: return@launch
-            _draft.value = CuppingDraft(
+            val draft = CuppingDraft(
                 cupSizeMl = session.plan.cupSizeMl,
                 cupCount = session.plan.cupCount,
                 coffees = session.plan.coffees,
                 sessionName = session.plan.sessionName,
                 blind = session.blind,
             )
+            _draft.value = draft
             editingPlannedSessionId = null
-            _plannedRunSource.value = sessionId
-            _screen.value = Screen.StartCheck(returnTo = backTo)
+            _live.value = LiveSession(
+                plan = draft.toPlan(),
+                plannedSessionId = sessionId,
+                preStartReturnTo = backTo,
+            )
+            _elapsedMs.value = 0
+            announcedStepStartSec = 0
+            _myRatings.value = emptyMap()
+            _ratingMode.value = RatingMode.BY_CUP
+            liveBeforeSelection = null
+            _screen.value = Screen.LiveSession
         }
     }
 
@@ -1384,7 +1351,6 @@ class CuppingViewModel(
                 blind = session.blind,
             )
             editingPlannedSessionId = sessionId
-            _plannedRunSource.value = null
             _screen.value = Screen.Setup
         }
     }
@@ -1397,7 +1363,6 @@ class CuppingViewModel(
         _live.value = null
         _elapsedMs.value = 0
         _showLeaveDialog.value = false
-        _plannedRunSource.value = null
         liveBeforeSelection = null
         announcedStepStartSec = 0
         _myRatings.value = emptyMap()

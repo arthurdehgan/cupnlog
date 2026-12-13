@@ -18,7 +18,6 @@ fun CuppingApp(vm: CuppingViewModel, onExitRequest: () -> Unit = {}) {
         Screen.Home -> HomeScreen(vm)
         Screen.Setup -> SetupScreen(vm)
         Screen.LabelCoffees -> LabelScreen(vm)
-        is Screen.StartCheck -> StartCheckScreen(vm)
         Screen.LiveSession -> SessionScreen(vm)
         Screen.Ratings -> RatingsScreen(vm)
         is Screen.Settings -> SettingsScreen(vm)

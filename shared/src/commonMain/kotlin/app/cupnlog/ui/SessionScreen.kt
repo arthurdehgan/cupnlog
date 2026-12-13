@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,10 +70,13 @@ import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.blindDoneInstruction
+import app.cupnlog.data.blindedByPosition
 import app.cupnlog.data.isRated
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ConfirmDialog
+import app.cupnlog.ui.components.StatLine
+import app.cupnlog.ui.components.SwatchCircle
 import app.cupnlog.ui.components.displaySessionName
 import kotlin.math.roundToInt
 
@@ -133,25 +139,59 @@ fun SessionScreen(vm: CuppingViewModel) {
             )
         },
         bottomBar = {
-            if (running && !finished && !current.isLast) {
-                Surface(tonalElevation = 3.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Button(
-                            onClick = { vm.skipStep() },
-                            modifier = Modifier.fillMaxWidth(),
+            when {
+                !running && !finished -> {
+                    Surface(tonalElevation = 3.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                if (current.title.contains("third", ignoreCase = true)) {
-                                    "Skip third round"
-                                } else {
-                                    "Skip step \u2192 ${next?.title ?: "done"}"
-                                }
+                                "Press as water first hits the grounds (0:00)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { vm.beginTimer() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Start cupping",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+                running && !finished && !current.isLast -> {
+                    Surface(tonalElevation = 3.dp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                        ) {
+                            Button(
+                                onClick = { vm.skipStep() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (current.title.contains("third", ignoreCase = true)) {
+                                        "Skip third round"
+                                    } else {
+                                        "Skip step \u2192 ${next?.title ?: "done"}"
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -230,10 +270,12 @@ fun SessionScreen(vm: CuppingViewModel) {
     }
 }
 
-/** Timer not running yet: instructions, the big Start button, and a step
- *  preview. The saved-setup picker ([showSetupPicker]) appears only on a
- *  quick-started run (straight from the timer with no cups); it covers
- *  picking a setup plus swapping/cancelling a pick before the timer starts. */
+/** Timer not running yet: unified pre-pour Preparation screen with setup
+ *  summary (water/dose + cup swatches, blind-safe), optional blind shuffle,
+ *  optional dry aroma, save/share actions, saved-setup picker on quick-start,
+ *  and step timeline preview. The single Start cupping CTA stays pinned in
+ *  the Scaffold bottomBar so it is always reachable without scrolling. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadyToStartContent(
     vm: CuppingViewModel,
@@ -245,28 +287,121 @@ private fun ReadyToStartContent(
     selectedSetupId: String?,
     showSetupPicker: Boolean,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                if (plan.cupCount > 0) "Pre-cupping preparation" else "Get everything ready",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                if (plan.cupCount > 0) {
-                    "Preparation is optional. When ready, press Start cupping as water " +
-                        "first hits the grounds; that is 0:00."
-                } else {
-                    "\u2022 Heat water while you set up the cups and grind the coffee.\n" +
-                        "\u2022 Place your cups in a row.\n" +
-                        "\u2022 Press START as water first hits the grounds of the first coffee."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+    if (showSetupPicker && plannedSetups.isNotEmpty()) {
+        Text(
+            "Saved setups",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(plannedSetups.size, key = { plannedSetups[it].id }) { index ->
+                SavedSetupPickerChip(
+                    session = plannedSetups[index],
+                    selected = plannedSetups[index].id == selectedSetupId,
+                    onSelect = {
+                        val id = plannedSetups[index].id
+                        if (id == selectedSetupId) {
+                            vm.clearSelectedSetupForLive()
+                        } else {
+                            vm.selectPlannedSetupForLive(id)
+                        }
+                    },
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(16.dp))
     }
+
     if (plan.cupCount > 0) {
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                StatLine(label = "Coffees", value = "${plan.cupCount}")
+                StatLine(label = "Cup size", value = "${plan.cupSizeMl} ml")
+                StatLine(
+                    label = "Water to boil",
+                    value = CuppingMath.formatWaterMl(
+                        CuppingMath.waterTotalMl(plan.cupSizeMl, plan.cupCount)
+                    ),
+                )
+                StatLine(
+                    label = "Coffee per cup",
+                    value = CuppingMath.formatGrams(
+                        CuppingMath.coffeePerCupG(plan.cupSizeMl)
+                    ),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    if (plan.blind) {
+                        "Make sure each cup is labeled correctly."
+                    } else {
+                        "Your cups on the table:"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (plan.blind) {
+                        plan.coffees.blindedByPosition().forEach { cup ->
+                            Surface(
+                                modifier = Modifier.height(36.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                ) {
+                                    Text(
+                                        cup.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        plan.coffees.forEach { coffee ->
+                            SwatchCircle(
+                                colorArgb = coffee.colorArgb,
+                                insideText = coffee.displayLabel,
+                                size = 36.dp,
+                            )
+                        }
+                    }
+                }
+                val showSave = selectedSetupId == null
+                val showShare = platformSupportsSetupSharing
+                if (showSave || showShare) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (showSave) {
+                            TextButton(onClick = { vm.saveSetup() }) {
+                                Text("Save setup")
+                            }
+                        }
+                        if (showShare) {
+                            TextButton(onClick = { vm.shareSetupFromPreparation() }) {
+                                Text("Share setup")
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         if (plan.blind) {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -299,7 +434,7 @@ private fun ReadyToStartContent(
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    "Dry aroma",
+                    "Dry aroma (optional)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -322,49 +457,23 @@ private fun ReadyToStartContent(
                 }
             }
         }
-    }
-    Spacer(modifier = Modifier.height(16.dp))
-    if (showSetupPicker && plannedSetups.isNotEmpty()) {
-        Text(
-            "Saved setups",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(plannedSetups.size) { index ->
-                SavedSetupPickerChip(
-                    session = plannedSetups[index],
-                    selected = plannedSetups[index].id == selectedSetupId,
-                    onSelect = {
-                        val id = plannedSetups[index].id
-                        if (id == selectedSetupId) {
-                            vm.clearSelectedSetupForLive()
-                        } else {
-                            vm.selectPlannedSetupForLive(id)
-                        }
-                    },
+    } else {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    "Get everything ready",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "\u2022 Heat water while you set up the cups and grind the coffee.\n" +
+                        "\u2022 Place your cups in a row.\n" +
+                        "\u2022 Press Start cupping as water first hits the grounds of the first coffee.",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-    Button(
-        onClick = { vm.beginTimer() },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp),
-    ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null)
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            "Start cupping",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
     }
     Spacer(modifier = Modifier.height(16.dp))
     StepsCard(elapsedSec = elapsedSec, currentStep = null)

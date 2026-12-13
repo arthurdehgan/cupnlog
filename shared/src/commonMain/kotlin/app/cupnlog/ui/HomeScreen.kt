@@ -205,7 +205,7 @@ private fun SavedSetupMenuItem(
     }
 }
 
-/** One saved setup on Home: tap runs it straight to StartCheck; ⋮ offers
+/** One saved setup on Home: tap runs it straight to Preparation; ⋮ offers
  *  edit / share (the QR) / delete. */
 @Composable
 private fun PlannedSetupChip(
