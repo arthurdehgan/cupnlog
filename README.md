@@ -1,15 +1,15 @@
 # Cup 'n Log ☕
 
-A free, open-source Android app that guides you through a **coffee cupping session**, step by step, with timers.
+A free, open-source coffee cupping app (Android today, built on a shared Compose Multiplatform codebase with iOS support in progress) that guides you through a **coffee cupping session**, step by step, with timers.
 
 ## What it does
 
 ### Set up and run a session
 
 - Start a timer immediately, or set up a cupping with 1–16 coffees and a cup
-  size. CofCup calculates the coffee amount from the SCA ratio of 8.25 g per
-  150 ml.
-- Give coffees names, numbers, and colors, or make the session blind. Setups
+  size. Cup 'n Log calculates the coffee amount from the SCA ratio of 8.25 g
+  per 150 ml.
+- Give coffees names, labels, and colors, or make the session blind. Setups
   can be saved for later; completed sessions appear in History.
 - Before the timer starts, optionally shuffle blind cups and rate each cup's
   dry-ground aroma intensity. Dry Aroma is a separate 1–10 score from the
@@ -21,14 +21,16 @@ A free, open-source Android app that guides you through a **coffee cupping sessi
 ### Rate and share
 
 - Rate each cup's aroma, flavor, acidity, sweetness, mouthfeel, and aftertaste
-  from 1–10. Overall is a separate manual score; tasting notes are optional.
+  from 1–10 (by cup or by category). Overall is a separate manual score;
+  tasting notes are optional.
 - In a blind session, coffees stay identified by cup position until the
   reveal. For group cuppings, share a setup by QR code or app link, collect
-  participants' ratings over Nearby Connections or QR, then share the group
-  results. Imports and merges require confirmation.
+  participants' ratings over Nearby Connections (Android) or QR/text code,
+  then share the merged group results. Imports and merges require confirmation.
 - Browse planned setups and completed sessions in History. Review ratings and
   notes or remove sessions you no longer need. Settings shows the installed
-  version and build number and controls chime, vibration, and note-sharing.
+  version and build number and controls chime, vibration, your display name,
+  and note-sharing.
 
 ## The cupping timeline used (0:00 = first water hits the grounds)
 
@@ -46,38 +48,56 @@ Timers follow the [SCA cupping protocol](https://sca.coffee/research/cupping-pro
 
 ## Tech stack
 
-- Kotlin + **Jetpack Compose** (Material 3)
-- Jetpack ViewModel + coroutines for the timers
-- AndroidX DataStore (JSON payload) for the session history — no external serialization plugin needed
+- **Kotlin Multiplatform + Compose Multiplatform** (Material 3) in `:shared`,
+  with a thin Android entry module (`:app`) and a SwiftUI iOS host (`iosApp/`,
+  port in progress)
+- AndroidX Lifecycle ViewModel + coroutines for the timers
+- `kotlinx-serialization-json` (DOM API, no serialization compiler plugin)
+  persisted in AndroidX DataStore on Android and `NSUserDefaults` on iOS
 - No backend: sessions stay on-device unless you choose to share them directly
-  with participants. Nearby Connections supports wireless ratings exchange;
-  QR codes and app links provide a fallback.
-- **AGP 9.5** with built-in Kotlin support (no `kotlin-android` plugin), Gradle 9.6, `compileSdk 37`, `minSdk 26`
+  with participants. Nearby Connections supports local wireless ratings
+  exchange on Android; QR codes, app links, and text codes provide a fallback.
+- **AGP 9.3.1** with built-in Kotlin support (no `kotlin-android` plugin),
+  Kotlin 2.4.21, Compose Multiplatform 1.12.2, Gradle 9.6.0, `compileSdk 37`,
+  `minSdk 26`
 
 ## Building
 
-Requirements: **JDK 17**, an **Android SDK (API 37)** and a recent **Android Studio** supporting AGP 9.5 (Android Studio 2026.2.2 "Rabbit 2" or newer).
+Requirements: **JDK 17**, an **Android SDK (API 37)**, and a recent **Android Studio** supporting AGP 9.3+.
 
-1. Open this folder in Android Studio → let it sync (it downloads Gradle 9.6 via `gradle/wrapper/gradle-wrapper.properties`).
+1. Open this folder in Android Studio → let it sync (it downloads Gradle 9.6.0 via `gradle/wrapper/gradle-wrapper.properties`).
 2. Run the `app` configuration on a device/emulator.
 
-From the command line (if you have Gradle 9.6 and the SDK configured):
+From the command line (using the committed Gradle wrapper, or an installed Gradle 9.6.0):
 
 ```bash
-gradle :app:assembleDebug
-gradle :app:testDebugUnitTest   # runs the ratio/timeline maths unit tests
+./gradlew :app:assembleDebug
+./gradlew :shared:testAndroidHostTest   # runs the common unit test suite
 ```
 
-> The gradle wrapper (`gradlew` + `gradle/wrapper/*`) **is committed** — run `./gradlew :app:assembleDebug` (Windows: `gradlew.bat`). It also keeps CI and the F-Droid buildserver on the same Gradle 9.6.0.
+> The Gradle wrapper (`gradlew` + `gradle/wrapper/*`) **is committed** (Windows: `gradlew.bat`). It keeps local builds, CI, and the F-Droid buildserver on the same Gradle 9.6.0.
+
+For the in-progress iOS target:
+
+```bash
+./gradlew :shared:compileKotlinIosArm64 :shared:compileKotlinIosSimulatorArm64
+```
+
+Framework linking and running the SwiftUI host (`iosApp/`) require macOS with Xcode — see `iosApp/iosApp/iOSApp.swift` for setup notes.
 
 ## Roadmap
 
+- Finish native iOS integrations (QR scan/render, chimes/haptics, share sheet, deep links, Xcode project)
 - Screen to freely walk the timeline while keeping the session alive mid-cupping (wizard re-entry)
 - Localisation (English UI today)
 
 ## Contributing
 
-Issues and PRs are welcome — the codebase is intentionally small: one module (`:app`), a small data layer (`data/`), and one file per screen (`ui/`). The cupping ratio/timeline maths lives in `data/CuppingMath.kt` / `data/CuppingTimeline.kt` and is unit-tested.
+Issues and PRs are welcome — the codebase is intentionally small:
+
+- `:shared` — all common domain logic (`shared/src/commonMain/kotlin/app/cupnlog/data/`), one file per screen (`shared/src/commonMain/kotlin/app/cupnlog/ui/`), platform actuals (`androidMain` / `iosMain`), and the `kotlin.test` unit test suite (`shared/src/commonTest/kotlin/app/cupnlog/`).
+- `:app` — thin Android entry point (`MainActivity`, `CupnlogApplication`, manifest, launcher resources).
+- `iosApp/` — SwiftUI host for iOS.
 
 ## License
 
