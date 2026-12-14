@@ -1,6 +1,5 @@
 package app.cupnlog.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -15,14 +16,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -42,8 +44,12 @@ import app.cupnlog.ui.components.SwatchCircle
 fun LabelScreen(vm: CuppingViewModel) {
     val draft by vm.draft.collectAsState()
     val visibleCoffees = draft.coffees.take(draft.cupCount)
+    // Duplicate or blank labels would make the identification step
+    // ambiguous, so both exits stay gated on valid labels.
+    val invalidLabels = visibleCoffees.invalidLabelIndices()
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 title = { Text("Name the coffees") },
@@ -54,6 +60,48 @@ fun LabelScreen(vm: CuppingViewModel) {
                 },
             )
         },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    if (invalidLabels.isNotEmpty()) {
+                        Text(
+                            "Every cup needs a unique short label.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = { vm.saveSetup() },
+                            enabled = invalidLabels.isEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp),
+                        ) {
+                            Text("Save for later", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = { vm.startLiveSession(returnTo = Screen.LabelCoffees) },
+                            enabled = invalidLabels.isEmpty(),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(52.dp),
+                        ) {
+                            Text("Continue", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -63,31 +111,41 @@ fun LabelScreen(vm: CuppingViewModel) {
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
-                "Give each coffee a colour, a short label and a name. Write the label " +
-                    "under its cup. After the cupping you will identify each cup by " +
-                    "its label.",
-                style = MaterialTheme.typography.bodyMedium,
+                if (draft.blind) {
+                    "Write each cup's label underneath so you can identify it after cupping."
+                } else {
+                    "Name each coffee and match its cup label."
+                },
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
 
             visibleCoffees.forEachIndexed { position, coffee ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp)
+                            .padding(12.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            SwatchCircle(
+                                colorArgb = coffee.colorArgb,
+                                insideText = coffee.displayLabel,
+                                size = 38.dp,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
                             OutlinedTextField(
                                 value = coffee.name,
                                 onValueChange = { vm.setCoffeeName(position, it) },
                                 label = { Text("Name") },
-                                placeholder = { Text("Coffee ${coffee.displayLabel.ifBlank { "${position + 1}" }}") },
+                                placeholder = {
+                                    Text("Coffee ${coffee.displayLabel.ifBlank { "${position + 1}" }}")
+                                },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             OutlinedTextField(
                                 value = coffee.label,
                                 onValueChange = { raw ->
@@ -95,72 +153,31 @@ fun LabelScreen(vm: CuppingViewModel) {
                                 },
                                 label = { Text("Label") },
                                 placeholder = { Text("${position + 1}") },
+                                isError = position in invalidLabels,
                                 singleLine = true,
-                                modifier = Modifier.width(88.dp),
+                                modifier = Modifier.width(76.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CupColors.palette.forEach { color ->
                                 SwatchCircle(
                                     colorArgb = color,
                                     selected = coffee.colorArgb == color,
-                                    size = 34.dp,
+                                    size = 30.dp,
                                     onClick = { vm.setCoffeeColor(position, color) },
                                 )
                             }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
-
-            // Duplicate or blank labels would make the identification step
-            // ambiguous, so both exits stay gated on valid labels.
-            val invalidLabels = visibleCoffees.invalidLabelIndices()
-            if (invalidLabels.isNotEmpty()) {
-                Text(
-                    "Every cup needs a short label, and labels must not repeat.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-
-            Button(
-                onClick = { vm.startLiveSession(returnTo = Screen.LabelCoffees) },
-                enabled = invalidLabels.isEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Text(
-                    "Continue",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            // Same contract as "Save setup" on the "Ready to cup" screen: the
-            // draft is saved as a planned row (or overwrites the row being
-            // edited) and the app returns Home.
-            FilledTonalButton(
-                onClick = { vm.saveSetup() },
-                enabled = invalidLabels.isEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Text(
-                    "Save for later",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
