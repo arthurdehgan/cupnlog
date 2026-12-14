@@ -122,7 +122,7 @@ sealed interface Screen {
 /**
  * The rating screen's entry modes. The choice is session-scoped view-model
  * state: leaving the Ratings screen and coming back keeps it, while every
- * fresh or reset session defaults back to BY_CUP. Both modes write the same
+ * fresh or reset session defaults back to BY_CATEGORY. Both modes write the same
  * per-cup ratings; the mode is only the order of entry, never persisted.
  */
 enum class RatingMode(val label: String) {
@@ -130,9 +130,15 @@ enum class RatingMode(val label: String) {
     BY_CATEGORY("By category"),
 }
 
+private val DEFAULT_RATING_MODE = RatingMode.BY_CATEGORY
+
 /** A session that has been set up but may not have started timing yet. */
 data class LiveSession(
     val plan: CuppingPlan,
+    /** Whether this live run belongs to the host (OWN, timed) or a guest (JOINED, guided rounds). */
+    val origin: SessionOrigin = SessionOrigin.OWN,
+    /** Current 0-based index into [CuppingTimeline.guestStages] for guest runs. */
+    val guestRoundIndex: Int = 0,
     /** Optional blind-cup shuffle checklist state for the pre-timer preparation. */
     val blindCupsShuffled: Boolean = false,
     /** Epoch (elapsedRealtime) when the timer was started; null until the first pour. */
@@ -163,7 +169,9 @@ data class LiveSession(
     val fromQuickStart: Boolean = false,
     /** Where Back from the unstarted Preparation screen returns. */
     val preStartReturnTo: Screen = Screen.Home,
-)
+) {
+    val isGuest: Boolean get() = origin == SessionOrigin.JOINED
+}
 
 class CuppingViewModel(
     private val repository: CuppingRepository,
@@ -194,13 +202,13 @@ class CuppingViewModel(
     val myRatings: StateFlow<Map<Int, CupRating>> = _myRatings.asStateFlow()
 
     /**
-     * Which entry mode the Ratings screen was last left in ("Rate by cup"
-     * vs "Rate by category"). Lives in the VM so the choice survives leaving
+     * Which entry mode the Ratings screen was last left in ("Rate by category"
+     * vs "Rate by cup"). Lives in the VM so the choice survives leaving
      * and re-entering the screen during a session; [resetLiveSession],
-     * [startLiveSession] and [quickStartCupping] put it back to BY_CUP for a
-     * fresh run.
+     * [startLiveSession], [startPlannedRun] and [quickStartCupping] put it
+     * back to [DEFAULT_RATING_MODE] for a fresh run.
      */
-    private val _ratingMode = MutableStateFlow(RatingMode.BY_CUP)
+    private val _ratingMode = MutableStateFlow(DEFAULT_RATING_MODE)
     val ratingMode: StateFlow<RatingMode> = _ratingMode.asStateFlow()
 
     /**
@@ -269,6 +277,13 @@ class CuppingViewModel(
         initialValue = false,
     )
 
+    /** Detailed SCA quality wording setting (stored, off by default). */
+    val scaQualityTerms: StateFlow<Boolean> = repository.scaQualityTerms.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
     /** This device's stable participant id (empty until first generated). */
     val myId: StateFlow<String> = repository.myId.stateIn(
         scope = viewModelScope,
@@ -296,6 +311,10 @@ class CuppingViewModel(
 
     fun setVibrateOn(enabled: Boolean) {
         viewModelScope.launch { repository.setVibrateOn(enabled) }
+    }
+
+    fun setScaQualityTerms(enabled: Boolean) {
+        viewModelScope.launch { repository.setScaQualityTerms(enabled) }
     }
 
     /**
@@ -706,7 +725,7 @@ class CuppingViewModel(
             _elapsedMs.value = 0
             announcedStepStartSec = 0
             _myRatings.value = emptyMap()
-            _ratingMode.value = RatingMode.BY_CUP
+            _ratingMode.value = DEFAULT_RATING_MODE
             liveBeforeSelection = null
         }
         _screen.value = Screen.LiveSession
@@ -739,7 +758,7 @@ class CuppingViewModel(
             _elapsedMs.value = 0
             announcedStepStartSec = 0
             _myRatings.value = emptyMap()
-            _ratingMode.value = RatingMode.BY_CUP
+            _ratingMode.value = DEFAULT_RATING_MODE
             liveBeforeSelection = null
         }
         _screen.value = Screen.LiveSession
@@ -747,6 +766,7 @@ class CuppingViewModel(
 
     /** Advances the timeline to the start of the next step. */
     fun skipStep() {
+        if (_live.value?.isGuest == true) return
         val elapsedMs = _elapsedMs.value
         val current = CuppingTimeline.stepAt(elapsedMs / 1000)
         val next = CuppingTimeline.nextStep(current) ?: return
@@ -757,6 +777,34 @@ class CuppingViewModel(
         // The chime is reserved for timer-driven advances; account for the skipped
         // step here so the ticker stays silent about it.
         announcedStepStartSec = next.startSec
+    }
+
+    /** Advances a guest cupping to the next guided stage, or finishes on the final stage. */
+    fun advanceGuestRound() {
+        val session = _live.value ?: return
+        if (!session.isGuest || session.startedAtMs == null || session.finished) return
+        if (session.guestRoundIndex < CuppingTimeline.guestStages.lastIndex) {
+            _live.update { current ->
+                if (current == null || !current.isGuest || current.finished) current
+                else current.copy(
+                    guestRoundIndex = (current.guestRoundIndex + 1)
+                        .coerceAtMost(CuppingTimeline.guestStages.lastIndex),
+                )
+            }
+        } else {
+            onCuppingComplete()
+        }
+    }
+
+    /** Steps back to the previous guided stage in a guest cupping. */
+    fun previousGuestRound() {
+        _live.update { current ->
+            if (current == null || !current.isGuest || current.finished || current.guestRoundIndex <= 0) {
+                current
+            } else {
+                current.copy(guestRoundIndex = current.guestRoundIndex - 1)
+            }
+        }
     }
 
     /** Saves the session exactly once when the "Done" step becomes current.
@@ -1256,13 +1304,14 @@ class CuppingViewModel(
             editingPlannedSessionId = null
             _live.value = LiveSession(
                 plan = draft.toPlan(),
+                origin = session.origin,
                 plannedSessionId = sessionId,
                 preStartReturnTo = backTo,
             )
             _elapsedMs.value = 0
             announcedStepStartSec = 0
             _myRatings.value = emptyMap()
-            _ratingMode.value = RatingMode.BY_CUP
+            _ratingMode.value = DEFAULT_RATING_MODE
             liveBeforeSelection = null
             _screen.value = Screen.LiveSession
         }
@@ -1309,6 +1358,8 @@ class CuppingViewModel(
                 if (live == null || live.startedAtMs != null || live.finished) live
                 else live.copy(
                     plan = plan,
+                    origin = planned.origin,
+                    guestRoundIndex = 0,
                     plannedSessionId = sessionId,
                     blindCupsShuffled = false,
                 )
@@ -1369,12 +1420,13 @@ class CuppingViewModel(
         liveBeforeSelection = null
         announcedStepStartSec = 0
         _myRatings.value = emptyMap()
-        _ratingMode.value = RatingMode.BY_CUP
+        _ratingMode.value = DEFAULT_RATING_MODE
         _pendingMatch.value = emptyMap()
     }
 
     private fun refreshElapsed() {
         val session = _live.value ?: return
+        if (session.isGuest) return
         val startedAt = session.startedAtMs ?: run {
             if (_elapsedMs.value != 0L) _elapsedMs.value = 0
             return

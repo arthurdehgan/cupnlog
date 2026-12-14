@@ -56,6 +56,7 @@ import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.CuppingPlan
 import app.cupnlog.data.CuppingStep
 import app.cupnlog.data.CuppingTimeline
+import app.cupnlog.data.GuestTastingStage
 import app.cupnlog.data.RatingField
 import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.data.descriptorsFor
@@ -74,10 +75,10 @@ import app.cupnlog.ui.components.SwatchCircle
  * Rating is optional and never gates Done; edits live in the view model and are
  * persisted at Done (or on leaving this screen after Done).
  *
- * Two entry modes, toggled with filter chips and defaulting to "By cup" at
+ * Two entry modes, toggled with filter chips and defaulting to "By category" at
  * the start of each session:
- *  - By cup: tap a cup, score all its categories with 1–10 score pills.
  *  - By category: tap a category, score all cups side by side for that attribute.
+ *  - By cup: tap a cup, score all its categories with 1–10 score pills.
  *
  * Blind sessions render positions only ("Cup N"), with no names, colours or
  * labels anywhere (see `Blind.kt`); the session shell keeps chimes, keep-screen-on
@@ -90,6 +91,7 @@ fun RatingsScreen(vm: CuppingViewModel) {
     val elapsedMs by vm.elapsedMs.collectAsState()
     val ratings by vm.myRatings.collectAsState()
     val ratingMode by vm.ratingMode.collectAsState()
+    val scaQualityTerms by vm.scaQualityTerms.collectAsState()
     val session = live
 
     // Reachable only while a session with cups exists; recover otherwise.
@@ -158,24 +160,30 @@ fun RatingsScreen(vm: CuppingViewModel) {
                 finished = session.finished,
                 onSelectTimeline = { vm.handleBack() },
                 onSelectRate = {},
+                timelineLabel = if (session.isGuest) "Guide" else "Timeline",
             )
             Spacer(modifier = Modifier.height(12.dp))
             // Cupping complete: no "Current step" and no clock any more;
             // the timer stopped when Done was reached.
-            if (!current.isLast) {
-                CompactTimerCard(elapsedSec = elapsedSec, current = current)
-                Spacer(modifier = Modifier.height(8.dp))
+            if (!session.finished) {
+                if (session.isGuest) {
+                    val stages = CuppingTimeline.guestStages
+                    val safeIndex = session.guestRoundIndex.coerceIn(0, stages.lastIndex)
+                    GuestRoundBanner(
+                        stage = stages[safeIndex],
+                        stepNumber = safeIndex + 1,
+                        totalSteps = stages.size,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                } else if (!current.isLast) {
+                    CompactTimerCard(elapsedSec = elapsedSec, current = current)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
             // Rating entry mode. The choice is session-scoped VM state, so
             // it survives leaving and re-entering this screen; both modes
             // edit the same view-model ratings.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = ratingMode == RatingMode.BY_CUP,
-                    onClick = { vm.setRatingMode(RatingMode.BY_CUP) },
-                    label = { Text(RatingMode.BY_CUP.label) },
-                    modifier = Modifier.weight(1f),
-                )
                 FilterChip(
                     selected = ratingMode == RatingMode.BY_CATEGORY,
                     onClick = {
@@ -183,6 +191,12 @@ fun RatingsScreen(vm: CuppingViewModel) {
                         expandedField = null
                     },
                     label = { Text(RatingMode.BY_CATEGORY.label) },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = ratingMode == RatingMode.BY_CUP,
+                    onClick = { vm.setRatingMode(RatingMode.BY_CUP) },
+                    label = { Text(RatingMode.BY_CUP.label) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -236,33 +250,63 @@ fun RatingsScreen(vm: CuppingViewModel) {
             rating = ratings[cup],
             elapsedSec = elapsedSec,
             current = current,
+            isGuest = session.isGuest,
+            guestRoundIndex = session.guestRoundIndex,
+            finished = session.finished,
+            showScaTerms = scaQualityTerms,
             onDismiss = { editingCup = null },
         )
     }
 
     descriptorTarget?.let { (cup, field) ->
-        val coffee = plan.coffees.getOrNull(cup)
-        val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
-        val selected = ratings[cup]?.descriptorsFor(field).orEmpty()
-        if (SensoryLexicon.usesFlavorWheel(field)) {
-            FlavorWheelPickerDialog(
-                field = field,
-                cupTitle = cupTitle,
-                selectedIds = selected,
-                onToggle = { vm.toggleCupDescriptor(cup, field, it) },
-                onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
-                onDismiss = { descriptorTarget = null },
-            )
-        } else if (SensoryLexicon.supportsDescriptors(field)) {
-            AttributeQualityDialog(
-                field = field,
-                cupTitle = cupTitle,
-                selectedIds = selected,
-                onToggle = { vm.toggleCupDescriptor(cup, field, it) },
-                onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
-                onDismiss = { descriptorTarget = null },
-            )
-        }
+        DescriptorPickerModal(
+            plan = plan,
+            cup = cup,
+            field = field,
+            selectedIds = ratings[cup]?.descriptorsFor(field).orEmpty(),
+            showScaTerms = scaQualityTerms,
+            onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+            onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
+            onDismiss = { descriptorTarget = null },
+        )
+    }
+}
+
+/** Shared descriptor picker modal (Flavour Wheel or fixed-attribute quality dialog),
+ *  strictly blind-safe and reused by both RatingsScreen and the guest guide. */
+@Composable
+internal fun DescriptorPickerModal(
+    plan: CuppingPlan,
+    cup: Int,
+    field: RatingField,
+    selectedIds: List<String>,
+    showScaTerms: Boolean,
+    onToggle: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val coffee = plan.coffees.getOrNull(cup)
+    val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
+    if (SensoryLexicon.usesFlavorWheel(field)) {
+        FlavorWheelPickerDialog(
+            field = field,
+            cupTitle = cupTitle,
+            selectedIds = selectedIds,
+            onToggle = onToggle,
+            onClear = onClear,
+            onDismiss = onDismiss,
+            showScaTerms = showScaTerms,
+        )
+    } else if (SensoryLexicon.supportsDescriptors(field)) {
+        AttributeQualityDialog(
+            field = field,
+            cupTitle = cupTitle,
+            selectedIds = selectedIds,
+            onToggle = onToggle,
+            onClear = onClear,
+            onDismiss = onDismiss,
+            showScaTerms = showScaTerms,
+        )
     }
 }
 
@@ -348,6 +392,80 @@ private fun EditorTimerStrip(elapsedSec: Long, current: CuppingStep) {
     }
 }
 
+/** Slim clock-free round reminder for a guest rating a joined session. */
+@Composable
+private fun GuestRoundBanner(
+    stage: GuestTastingStage,
+    stepNumber: Int,
+    totalSteps: Int,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Step $stepNumber of $totalSteps",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stage.tempHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                stage.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                stage.focusLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Slim clock-free strip pinned at the top of the per-cup editor during a guest run. */
+@Composable
+private fun GuestRoundStrip(stage: GuestTastingStage) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text(
+                stage.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stage.focusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /** One cup in the timeline order. Blind rows show "Cup N" with a neutral,
  *  label-less swatch; content descriptions carry no identity either. */
 @Composable
@@ -426,6 +544,10 @@ private fun CupRatingEditor(
     rating: CupRating?,
     elapsedSec: Long,
     current: CuppingStep,
+    isGuest: Boolean,
+    guestRoundIndex: Int,
+    finished: Boolean,
+    showScaTerms: Boolean,
     onDismiss: () -> Unit,
 ) {
     val coffee = plan.coffees.getOrNull(cup)
@@ -449,8 +571,14 @@ private fun CupRatingEditor(
                             }
                         },
                     )
-                    if (!current.isLast) {
-                        EditorTimerStrip(elapsedSec = elapsedSec, current = current)
+                    if (!finished) {
+                        if (isGuest) {
+                            val stages = CuppingTimeline.guestStages
+                            val stage = stages[guestRoundIndex.coerceIn(0, stages.lastIndex)]
+                            GuestRoundStrip(stage = stage)
+                        } else if (!current.isLast) {
+                            EditorTimerStrip(elapsedSec = elapsedSec, current = current)
+                        }
                     }
                 }
             },
@@ -533,6 +661,7 @@ private fun CupRatingEditor(
                                         field = field,
                                         selectedIds = selectedDescriptors,
                                         onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+                                        showScaTerms = showScaTerms,
                                     )
                                 }
                             }
@@ -571,6 +700,7 @@ private fun CupRatingEditor(
             onToggle = { vm.toggleCupDescriptor(cup, field, it) },
             onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
             onDismiss = { wheelField = null },
+            showScaTerms = showScaTerms,
         )
     }
 }
@@ -617,12 +747,14 @@ private fun AttributeScoreRow(
 }
 
 /**
- * One category in "By category" mode. Collapsed, it shows the category name
- * and how many cups already have a score for it; expanding reveals one
- * 1–10 score bar per cup so a single attribute can be compared across cups.
+ * One category in "By category" mode (also reused on the guest tasting guide
+ * for each round's suggested attributes). Collapsed, it shows the category
+ * name and how many cups already have a score or descriptor; expanding reveals
+ * one 1–10 score bar and quality picker per cup so a single attribute can be
+ * compared across cups.
  */
 @Composable
-private fun CategoryRow(
+internal fun CategoryRow(
     plan: CuppingPlan,
     field: RatingField,
     ratings: Map<Int, CupRating>,

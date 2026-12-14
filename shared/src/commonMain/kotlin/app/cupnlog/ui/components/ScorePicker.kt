@@ -99,8 +99,9 @@ fun LiveSessionModeSwitcher(
     onSelectTimeline: () -> Unit,
     onSelectRate: () -> Unit,
     modifier: Modifier = Modifier,
+    timelineLabel: String = "Timeline",
 ) {
-    val timelineLabel = if (finished) "Summary" else "Timeline"
+    val leftLabel = if (finished) "Summary" else timelineLabel
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -116,7 +117,7 @@ fun LiveSessionModeSwitcher(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SegmentTab(
-                label = timelineLabel,
+                label = leftLabel,
                 selected = !isRatingTab,
                 onClick = onSelectTimeline,
                 modifier = Modifier.weight(1f),

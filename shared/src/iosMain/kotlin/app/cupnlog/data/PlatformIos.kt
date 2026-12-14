@@ -50,6 +50,10 @@ class IosCuppingRepository : CuppingRepository {
     private val _vibrateOn = MutableStateFlow(storedBoolean(KEY_VIBRATE, default = false))
     override val vibrateOn: Flow<Boolean> = _vibrateOn.asStateFlow()
 
+    private val _scaQualityTerms =
+        MutableStateFlow(storedBoolean(KEY_SCA_QUALITY_TERMS, default = false))
+    override val scaQualityTerms: Flow<Boolean> = _scaQualityTerms.asStateFlow()
+
     private val _myId = MutableStateFlow(defaults.stringForKey(KEY_MY_ID).orEmpty())
     override val myId: Flow<String> = _myId.asStateFlow()
 
@@ -63,6 +67,11 @@ class IosCuppingRepository : CuppingRepository {
 
     override suspend fun setVibrateOn(enabled: Boolean) {
         _vibrateOn.value = enabled
+        persist()
+    }
+
+    override suspend fun setScaQualityTerms(enabled: Boolean) {
+        _scaQualityTerms.value = enabled
         persist()
     }
 
@@ -98,6 +107,7 @@ class IosCuppingRepository : CuppingRepository {
         defaults.setObject(HistoryCodec.encode(_sessions.value), forKey = KEY_HISTORY)
         defaults.setBool(_soundOn.value, forKey = KEY_SOUND)
         defaults.setBool(_vibrateOn.value, forKey = KEY_VIBRATE)
+        defaults.setBool(_scaQualityTerms.value, forKey = KEY_SCA_QUALITY_TERMS)
         defaults.setObject(_myId.value, forKey = KEY_MY_ID)
         defaults.setObject(_myName.value, forKey = KEY_MY_NAME)
     }
@@ -107,6 +117,7 @@ class IosCuppingRepository : CuppingRepository {
         const val KEY_HISTORY = "history_v1"
         const val KEY_SOUND = "sound_on_next_step"
         const val KEY_VIBRATE = "vibrate_on_next_step"
+        const val KEY_SCA_QUALITY_TERMS = "sca_quality_terms"
         const val KEY_MY_ID = "my_id"
         const val KEY_MY_NAME = "my_name"
     }

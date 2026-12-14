@@ -19,6 +19,9 @@ interface CuppingRepository {
     /** Whether the phone vibrates when the timer advances a step (off by default). */
     val vibrateOn: Flow<Boolean>
 
+    /** Whether detailed SCA quality wording is shown in pickers (off by default). */
+    val scaQualityTerms: Flow<Boolean>
+
     /** This device's stable participant id, empty until first generated. */
     val myId: Flow<String>
 
@@ -28,6 +31,8 @@ interface CuppingRepository {
     suspend fun setSoundOn(enabled: Boolean)
 
     suspend fun setVibrateOn(enabled: Boolean)
+
+    suspend fun setScaQualityTerms(enabled: Boolean)
 
     /** Stable participant id, generated (random UUID) on first use. */
     suspend fun getOrCreateMyId(): String

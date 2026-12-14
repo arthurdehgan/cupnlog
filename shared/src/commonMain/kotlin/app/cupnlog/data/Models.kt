@@ -62,7 +62,7 @@ data class CuppingDraft(
     )
 
     companion object {
-        const val DEFAULT_CUP_SIZE = 150
+        const val DEFAULT_CUP_SIZE = 200
         const val DEFAULT_CUP_COUNT = 4
         const val MIN_CUP_SIZE = 100
         const val MAX_CUP_SIZE = 400

@@ -96,6 +96,7 @@ fun SessionScreen(vm: CuppingViewModel) {
     val history by vm.history.collectAsState()
     val myId by vm.myId.collectAsState()
     val myRatings by vm.myRatings.collectAsState()
+    val scaQualityTerms by vm.scaQualityTerms.collectAsState()
     val plannedSetups = history.filter { it.status == SessionStatus.PLANNED }
     val session = live
 
@@ -130,7 +131,7 @@ fun SessionScreen(vm: CuppingViewModel) {
                     }
                 },
                 actions = {
-                    if (!running && !finished && session.plan.cupCount > 0) {
+                    if (!running && !finished && session.plan.cupCount > 0 && !session.isGuest) {
                         if (session.plannedSessionId == null) {
                             IconButton(onClick = { vm.saveSetup() }) {
                                 Icon(Icons.Default.Save, contentDescription = "Save setup")
@@ -159,12 +160,14 @@ fun SessionScreen(vm: CuppingViewModel) {
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                "Press as water first hits the grounds (0:00)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            if (!session.isGuest) {
+                                Text(
+                                    "Press as water first hits the grounds (0:00)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
                             Button(
                                 onClick = { vm.beginTimer() },
                                 modifier = Modifier
@@ -174,9 +177,44 @@ fun SessionScreen(vm: CuppingViewModel) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    "Start cupping",
+                                    if (session.isGuest) "Start tasting" else "Start cupping",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+                running && !finished && session.isGuest -> {
+                    val stages = CuppingTimeline.guestStages
+                    val roundIndex = session.guestRoundIndex.coerceIn(0, stages.lastIndex)
+                    val nextStage = stages.getOrNull(roundIndex + 1)
+                    Surface(tonalElevation = 3.dp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (roundIndex > 0) {
+                                OutlinedButton(onClick = { vm.previousGuestRound() }) {
+                                    Text("Back")
+                                }
+                            }
+                            Button(
+                                onClick = { vm.advanceGuestRound() },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    if (nextStage != null) {
+                                        "Next round \u2192 ${nextStage.title}"
+                                    } else {
+                                        "Finish cupping"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -221,6 +259,7 @@ fun SessionScreen(vm: CuppingViewModel) {
                     finished = finished,
                     onSelectTimeline = {},
                     onSelectRate = { vm.openRatings() },
+                    timelineLabel = if (session.isGuest) "Guide" else "Timeline",
                 )
                 Spacer(modifier = Modifier.height(12.dp))
             }
@@ -255,6 +294,8 @@ fun SessionScreen(vm: CuppingViewModel) {
                 !running -> ReadyToStartContent(
                     vm = vm,
                     plan = session.plan,
+                    isGuest = session.isGuest,
+                    showScaTerms = scaQualityTerms,
                     myRatings = myRatings,
                     blindCupsShuffled = session.blindCupsShuffled,
                     plannedSetups = plannedSetups,
@@ -263,6 +304,15 @@ fun SessionScreen(vm: CuppingViewModel) {
                     // through the setup flow already IS a setup, and a
                     // planned run already has its row.
                     showSetupPicker = session.fromQuickStart,
+                )
+                session.isGuest -> GuestTastingContent(
+                    plan = session.plan,
+                    roundIndex = session.guestRoundIndex,
+                    ratings = myRatings,
+                    showScaTerms = scaQualityTerms,
+                    onScore = { cup, field, value -> vm.setCupRatingScore(cup, field, value) },
+                    onToggleDescriptor = { cup, field, id -> vm.toggleCupDescriptor(cup, field, id) },
+                    onSetDescriptors = { cup, field, ids -> vm.setCupDescriptors(cup, field, ids) },
                 )
                 else -> RunningContent(plan = session.plan, elapsedSec = elapsedSec, current = current)
             }
@@ -298,6 +348,8 @@ fun SessionScreen(vm: CuppingViewModel) {
 private fun ReadyToStartContent(
     vm: CuppingViewModel,
     plan: CuppingPlan,
+    isGuest: Boolean,
+    showScaTerms: Boolean,
     myRatings: Map<Int, CupRating>,
     blindCupsShuffled: Boolean,
     plannedSetups: List<SavedSession>,
@@ -354,8 +406,14 @@ private fun ReadyToStartContent(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
+                    val metaText = if (isGuest) {
+                        buildList {
+                            if (plan.sessionName.isNotBlank()) {
+                                add("${plan.cupCount} cup${if (plan.cupCount == 1) "" else "s"}")
+                            }
+                            if (plan.blind) add("Blind")
+                        }.joinToString(" \u00b7 ")
+                    } else {
                         buildString {
                             if (plan.sessionName.isNotBlank()) {
                                 append(plan.cupCount).append(" cup")
@@ -364,37 +422,46 @@ private fun ReadyToStartContent(
                             }
                             append(plan.cupSizeMl).append(" ml")
                             if (plan.blind) append(" \u00b7 Blind")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        }
+                    }
+                    if (metaText.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            metaText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PrepMetricTile(
-                        label = "Water to boil",
-                        value = CuppingMath.formatWaterMl(
-                            CuppingMath.waterTotalMl(plan.cupSizeMl, plan.cupCount),
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    PrepMetricTile(
-                        label = "Coffee per cup",
-                        value = CuppingMath.formatGrams(
-                            CuppingMath.coffeePerCupG(plan.cupSizeMl),
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
+                if (!isGuest) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PrepMetricTile(
+                            label = "Water to boil",
+                            value = CuppingMath.formatWaterMl(
+                                CuppingMath.waterTotalMl(plan.cupSizeMl, plan.cupCount),
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrepMetricTile(
+                            label = "Coffee per cup",
+                            value = CuppingMath.formatGrams(
+                                CuppingMath.coffeePerCupG(plan.cupSizeMl),
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    if (plan.blind) {
-                        "Make sure each cup is labeled correctly."
-                    } else {
-                        "Your cups on the table:"
+                    when {
+                        isGuest && plan.blind -> "Cups on the table (positions only):"
+                        isGuest -> "Cups on the table:"
+                        plan.blind -> "Make sure each cup is labeled correctly."
+                        else -> "Your cups on the table:"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -435,7 +502,7 @@ private fun ReadyToStartContent(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        if (plan.blind) {
+        if (plan.blind && !isGuest) {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -487,7 +554,11 @@ private fun ReadyToStartContent(
                         )
                         if (!dryAromaExpanded) {
                             Text(
-                                "Rate dry-ground intensity and flavour descriptors before pouring.",
+                                if (isGuest) {
+                                    "Rate dry-ground intensity and flavour descriptors before tasting."
+                                } else {
+                                    "Rate dry-ground intensity and flavour descriptors before pouring."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -553,6 +624,7 @@ private fun ReadyToStartContent(
                     onToggle = { vm.toggleCupDescriptor(cup, RatingField.DRY_AROMA, it) },
                     onClear = { vm.setCupDescriptors(cup, RatingField.DRY_AROMA, emptyList()) },
                     onDismiss = { dryAromaWheelCup = null },
+                    showScaTerms = showScaTerms,
                 )
             }
         }
@@ -694,6 +766,154 @@ private fun SavedSetupPickerChip(
                 }
             }
         }
+    }
+}
+
+/** Guest tasting guide (joined session): manual SCA-aligned stages with no
+ *  clock, countdown ring, or host pouring timeline, plus collapsible inline
+ *  CategoryRow cards for the current round's suggested attributes. */
+@Composable
+private fun GuestTastingContent(
+    plan: CuppingPlan,
+    roundIndex: Int,
+    ratings: Map<Int, CupRating>,
+    showScaTerms: Boolean,
+    onScore: (cup: Int, field: RatingField, value: Int?) -> Unit,
+    onToggleDescriptor: (cup: Int, field: RatingField, id: String) -> Unit,
+    onSetDescriptors: (cup: Int, field: RatingField, ids: List<String>) -> Unit,
+) {
+    val stages = CuppingTimeline.guestStages
+    val safeIndex = roundIndex.coerceIn(0, stages.lastIndex)
+    val current = stages[safeIndex]
+    val next = stages.getOrNull(safeIndex + 1)
+    var expandedField by remember(safeIndex) { mutableStateOf<RatingField?>(null) }
+    var descriptorTarget by remember(safeIndex) { mutableStateOf<Pair<Int, RatingField>?>(null) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Step ${safeIndex + 1} of ${stages.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    current.tempHint,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                current.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    current.focusLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                current.instruction,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+
+    if (plan.cupCount > 0 && current.suggestedFields.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            "Suggested ratings",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        current.suggestedFields.forEachIndexed { index, field ->
+            CategoryRow(
+                plan = plan,
+                field = field,
+                ratings = ratings,
+                expanded = expandedField == field,
+                onToggle = {
+                    expandedField = if (expandedField == field) null else field
+                },
+                onScore = { cup, value -> onScore(cup, field, value) },
+                onEditDescriptors = { cup -> descriptorTarget = cup to field },
+            )
+            if (index != current.suggestedFields.lastIndex) {
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
+    }
+
+    if (next != null) {
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Up next \u00b7 ${next.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        next.tempHint,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    next.focusLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    next.instruction,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    descriptorTarget?.let { (cup, field) ->
+        DescriptorPickerModal(
+            plan = plan,
+            cup = cup,
+            field = field,
+            selectedIds = ratings[cup]?.descriptorsFor(field).orEmpty(),
+            showScaTerms = showScaTerms,
+            onToggle = { onToggleDescriptor(cup, field, it) },
+            onClear = { onSetDescriptors(cup, field, emptyList()) },
+            onDismiss = { descriptorTarget = null },
+        )
     }
 }
 

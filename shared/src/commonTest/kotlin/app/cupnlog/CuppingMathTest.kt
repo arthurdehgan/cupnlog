@@ -1,5 +1,6 @@
 package app.cupnlog
 
+import app.cupnlog.data.CuppingDraft
 import app.cupnlog.data.CuppingMath
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -54,5 +55,12 @@ class CuppingMathTest {
         assertTrue(CuppingMath.formatWaterMl(1800).contains("L"))
         assertEquals("4:00", CuppingMath.formatClock(240))
         assertEquals("0:09", CuppingMath.formatClock(9))
+    }
+
+    @Test
+    fun default_draft_cup_size_is_200ml_for_11g_dose() {
+        assertEquals(200, CuppingDraft.DEFAULT_CUP_SIZE)
+        assertEquals(200, CuppingDraft().cupSizeMl)
+        assertEquals(11.0, CuppingMath.coffeePerCupG(CuppingDraft.DEFAULT_CUP_SIZE), 0.0001)
     }
 }

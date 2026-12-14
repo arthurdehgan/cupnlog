@@ -28,7 +28,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +39,7 @@ fun SettingsScreen(vm: CuppingViewModel) {
     val (versionName, buildNumber) = rememberPlatformVersionInfo()
     val soundOn by vm.soundOn.collectAsState()
     val vibrateOn by vm.vibrateOn.collectAsState()
+    val scaQualityTerms by vm.scaQualityTerms.collectAsState()
 
     Scaffold(
         topBar = {
@@ -97,6 +97,28 @@ fun SettingsScreen(vm: CuppingViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
             )
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                "Tasting",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                ) {
+                    SettingRow(
+                        title = "Detailed SCA wording",
+                        subtitle = "Enable detailed SCA wording for quality and flavours (acid types, mouthfeel textures).",
+                        checked = scaQualityTerms,
+                        onChecked = { vm.setScaQualityTerms(it) },
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(24.dp))
 
             if (platformSupportsSetupSharing || platformSupportsRatingsExchange) {

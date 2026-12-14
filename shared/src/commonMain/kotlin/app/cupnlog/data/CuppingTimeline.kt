@@ -22,6 +22,16 @@ data class CuppingStep(
     val isLast: Boolean get() = endSec == null
 }
 
+/** One manual tasting stage for a guest running a joined cupping (host owns the master timer). */
+data class GuestTastingStage(
+    val title: String,
+    val tempHint: String,
+    val focusLabel: String,
+    val instruction: String,
+    /** Attributes surfaced as collapsible inline rating cards during this stage. */
+    val suggestedFields: List<RatingField>,
+)
+
 object CuppingTimeline {
 
     const val STEEP_SECONDS = 4L * 60        // crust stays unbroken for 4 min
@@ -89,6 +99,49 @@ object CuppingTimeline {
                 "each cup by its colour and number. The session has been saved to your history.",
             startSec = ROUND3_END_SECONDS,
             endSec = null,
+        ),
+    )
+
+    /**
+     * SCA-aligned guided stages for guests joining a host-run cupping.
+     * Guests follow the host's pour and timer manually without an independent clock or chimes.
+     */
+    val guestStages: List<GuestTastingStage> = listOf(
+        GuestTastingStage(
+            title = "Break the crust",
+            tempHint = "Hot \u00b7 crust break",
+            focusLabel = "Focus on Aroma",
+            instruction = "Smell each cup closely as the host breaks the crust. " +
+                "Rate brewed Aroma intensity and pick your initial flavour descriptors.",
+            suggestedFields = listOf(RatingField.AROMA),
+        ),
+        GuestTastingStage(
+            title = "First cupping round",
+            tempHint = "~70 \u00b0C \u00b7 hot",
+            focusLabel = "Focus on Flavor, Mouthfeel & Aftertaste",
+            instruction = "Slurp across the row while the cups are hot. Focus on Flavor first, " +
+                "then move on to Mouthfeel and Aftertaste. You can revisit Flavor as the cups cool down.",
+            suggestedFields = listOf(
+                RatingField.FLAVOR,
+                RatingField.MOUTHFEEL,
+                RatingField.AFTERTASTE,
+            ),
+        ),
+        GuestTastingStage(
+            title = "Second cupping round",
+            tempHint = "~55\u201360 \u00b0C \u00b7 warm",
+            focusLabel = "Focus on Acidity & Sweetness",
+            instruction = "Taste again as the cups cool down. Acidity and Sweetness open up clearly " +
+                "now\u2014rate both and note how Flavor and Aftertaste evolve.",
+            suggestedFields = listOf(RatingField.ACIDITY, RatingField.SWEETNESS),
+        ),
+        GuestTastingStage(
+            title = "Final round (optional)",
+            tempHint = "Near room temp",
+            focusLabel = "Revisit Flavor & set Overall",
+            instruction = "Optional last pass near room temperature. Revisit Flavor as the cups " +
+                "settle, check for subtle flaws, and set your final Overall score for each cup.",
+            suggestedFields = listOf(RatingField.FLAVOR, RatingField.OVERALL),
         ),
     )
 

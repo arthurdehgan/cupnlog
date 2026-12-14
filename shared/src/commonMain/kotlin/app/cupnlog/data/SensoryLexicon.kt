@@ -26,12 +26,16 @@ data class QualityOption(
     val id: String,
     val label: String,
     val subOptions: List<QualityOption> = emptyList(),
+    /** True for detailed SCA vocabulary hidden unless the user enables Detailed SCA wording. */
+    val scaOnly: Boolean = false,
 )
 
 /** A labelled group of quality options (used for Acidity: Character vs Acid type). */
 data class QualityGroup(
     val title: String,
     val options: List<QualityOption>,
+    /** True for detailed SCA groups hidden unless the user enables Detailed SCA wording. */
+    val scaOnly: Boolean = false,
 )
 
 /** Which sensory vocabulary a descriptor belongs to. */
@@ -357,19 +361,19 @@ object SensoryLexicon {
             id = "mf_smooth",
             label = "Smooth",
             subOptions = listOf(
-                QualityOption("mf_silky", "Silky"),
-                QualityOption("mf_velvety", "Velvety"),
-                QualityOption("mf_syrupy", "Syrupy"),
-                QualityOption("mf_creamy", "Creamy"),
+                QualityOption("mf_silky", "Silky", scaOnly = true),
+                QualityOption("mf_velvety", "Velvety", scaOnly = true),
+                QualityOption("mf_syrupy", "Syrupy", scaOnly = true),
+                QualityOption("mf_creamy", "Creamy", scaOnly = true),
             ),
         ),
         QualityOption(
             id = "mf_rough",
             label = "Rough",
             subOptions = listOf(
-                QualityOption("mf_gritty", "Gritty"),
-                QualityOption("mf_chalky", "Chalky"),
-                QualityOption("mf_sandy", "Sandy"),
+                QualityOption("mf_gritty", "Gritty", scaOnly = true),
+                QualityOption("mf_chalky", "Chalky", scaOnly = true),
+                QualityOption("mf_sandy", "Sandy", scaOnly = true),
             ),
         ),
         QualityOption("mf_oily", "Oily"),
@@ -402,6 +406,7 @@ object SensoryLexicon {
         ),
         QualityGroup(
             title = "Acid type",
+            scaOnly = true,
             options = listOf(
                 QualityOption("ac_citric", "Citric"),
                 QualityOption("ac_malic", "Malic"),

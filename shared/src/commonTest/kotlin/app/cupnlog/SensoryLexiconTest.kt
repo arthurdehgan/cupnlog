@@ -153,4 +153,38 @@ class SensoryLexiconTest {
         assertTrue(SensoryLexicon.searchFlavorWheel("silky").isEmpty())
         assertTrue(SensoryLexicon.searchFlavorWheel("citric").isEmpty())
     }
+
+    @Test
+    fun sca_only_flags_gate_acid_types_and_mouthfeel_sub_options_without_breaking_validation() {
+        val characterGroup = SensoryLexicon.acidityGroups.first { it.title == "Character" }
+        val acidTypeGroup = SensoryLexicon.acidityGroups.first { it.title == "Acid type" }
+        assertFalse(characterGroup.scaOnly)
+        assertTrue(characterGroup.options.none { it.scaOnly })
+        assertTrue(acidTypeGroup.scaOnly)
+        assertEquals(
+            listOf("ac_citric", "ac_malic", "ac_phosphoric", "ac_tartaric", "ac_lactic", "ac_acetic"),
+            acidTypeGroup.options.map { it.id },
+        )
+
+        // All 5 top-level mouthfeel terms remain available by default;
+        // Smooth and Rough texture sub-options are gated by scaOnly.
+        assertEquals(5, SensoryLexicon.mouthfeelOptions.size)
+        assertTrue(SensoryLexicon.mouthfeelOptions.none { it.scaOnly })
+        val smooth = SensoryLexicon.mouthfeelOptions.first { it.id == "mf_smooth" }
+        val rough = SensoryLexicon.mouthfeelOptions.first { it.id == "mf_rough" }
+        assertEquals(4, smooth.subOptions.size)
+        assertEquals(3, rough.subOptions.size)
+        assertTrue(smooth.subOptions.all { it.scaOnly })
+        assertTrue(rough.subOptions.all { it.scaOnly })
+
+        // Backward-compatibility invariant: every scaOnly ID remains valid and resolvable.
+        for (opt in acidTypeGroup.options) {
+            assertTrue(SensoryLexicon.isValidFor(RatingField.ACIDITY, opt.id), opt.id)
+            assertNotNull(SensoryLexicon.descriptorById(opt.id), opt.id)
+        }
+        for (opt in smooth.subOptions + rough.subOptions) {
+            assertTrue(SensoryLexicon.isValidFor(RatingField.MOUTHFEEL, opt.id), opt.id)
+            assertNotNull(SensoryLexicon.descriptorById(opt.id), opt.id)
+        }
+    }
 }

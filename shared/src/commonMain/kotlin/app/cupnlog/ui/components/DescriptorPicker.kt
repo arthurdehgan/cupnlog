@@ -243,6 +243,8 @@ fun FlavorWheelPickerDialog(
     onToggle: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
+    showScaTerms: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var activeFamilyId by remember { mutableStateOf<String?>(null) }
@@ -713,6 +715,7 @@ fun AttributeQualityPicker(
     selectedIds: List<String>,
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showScaTerms: Boolean = false,
 ) {
     val selectedSet = remember(selectedIds) { selectedIds.toSet() }
     val atCap = selectedIds.size >= SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD
@@ -720,17 +723,18 @@ fun AttributeQualityPicker(
     Column(modifier = modifier.fillMaxWidth()) {
         when (field) {
             RatingField.MOUTHFEEL -> {
+                val topOptions = SensoryLexicon.mouthfeelOptions.filter { showScaTerms || !it.scaOnly }
                 QualityOptionFlow(
-                    options = SensoryLexicon.mouthfeelOptions,
+                    options = topOptions,
                     selectedSet = selectedSet,
                     atCap = atCap,
                     onToggle = onToggle,
                 )
-                SensoryLexicon.mouthfeelOptions
-                    .filter { it.subOptions.isNotEmpty() }
-                    .forEach { parent ->
+                topOptions.forEach { parent ->
+                    val visibleSubs = parent.subOptions.filter { showScaTerms || !it.scaOnly }
+                    if (visibleSubs.isNotEmpty()) {
                         val expanded = parent.id in selectedSet ||
-                            parent.subOptions.any { it.id in selectedSet }
+                            visibleSubs.any { it.id in selectedSet }
                         AnimatedVisibility(visible = expanded) {
                             Column(
                                 modifier = Modifier
@@ -744,7 +748,7 @@ fun AttributeQualityPicker(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 QualityOptionFlow(
-                                    options = parent.subOptions,
+                                    options = visibleSubs,
                                     selectedSet = selectedSet,
                                     atCap = atCap,
                                     onToggle = onToggle,
@@ -752,11 +756,12 @@ fun AttributeQualityPicker(
                             }
                         }
                     }
+                }
             }
 
             RatingField.AFTERTASTE -> {
                 QualityOptionFlow(
-                    options = SensoryLexicon.aftertasteOptions,
+                    options = SensoryLexicon.aftertasteOptions.filter { showScaTerms || !it.scaOnly },
                     selectedSet = selectedSet,
                     atCap = atCap,
                     onToggle = onToggle,
@@ -764,14 +769,23 @@ fun AttributeQualityPicker(
             }
 
             RatingField.ACIDITY -> {
-                SensoryLexicon.acidityGroups.forEachIndexed { index, group ->
+                val visibleGroups = SensoryLexicon.acidityGroups
+                    .filter { showScaTerms || !it.scaOnly }
+                    .mapNotNull { group ->
+                        val options = group.options.filter { showScaTerms || !it.scaOnly }
+                        if (options.isEmpty()) null else group.copy(options = options)
+                    }
+                val showGroupHeaders = visibleGroups.size > 1
+                visibleGroups.forEachIndexed { index, group ->
                     if (index > 0) Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        group.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    if (showGroupHeaders) {
+                        Text(
+                            group.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                     QualityOptionFlow(
                         options = group.options,
                         selectedSet = selectedSet,
@@ -783,7 +797,7 @@ fun AttributeQualityPicker(
 
             RatingField.SWEETNESS -> {
                 QualityOptionFlow(
-                    options = SensoryLexicon.sweetnessOptions,
+                    options = SensoryLexicon.sweetnessOptions.filter { showScaTerms || !it.scaOnly },
                     selectedSet = selectedSet,
                     atCap = atCap,
                     onToggle = onToggle,
@@ -843,6 +857,7 @@ fun AttributeQualityDialog(
     onToggle: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
+    showScaTerms: Boolean = false,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -866,6 +881,7 @@ fun AttributeQualityDialog(
                     field = field,
                     selectedIds = selectedIds,
                     onToggle = onToggle,
+                    showScaTerms = showScaTerms,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
