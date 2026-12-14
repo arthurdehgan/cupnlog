@@ -86,7 +86,6 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
                     session = current,
                     raterId = raterId,
                     raterName = vm.myName.value,
-                    notesShared = vm.shareNotes.value,
                 )
                 exchange.send(endpointId, payload.code.encodeToByteArray())
                 state.sent.value = true
@@ -252,11 +251,10 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
             // QR fallback: this device's ratings as a code the host can scan.
             // The QR itself lives on its own screen, opened on demand.
             val myId by vm.myId.collectAsState()
-            val shareNotes by vm.shareNotes.collectAsState()
-            val myRatingsEncode = remember(session, myId, myName, shareNotes) {
+            val myRatingsEncode = remember(session, myId, myName) {
                 val raterId = myId.ifBlank { session.ratings.firstOrNull()?.raterId.orEmpty() }
                 if (raterId.isBlank() || myName.isBlank()) null
-                else ShareCodec.encodeRatings(session, raterId, myName, shareNotes)
+                else ShareCodec.encodeRatings(session, raterId, myName)
             }
             if (myRatingsEncode != null) {
                 OutlinedButton(
@@ -271,11 +269,8 @@ fun SendRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Show my ratings QR") }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
-
-            NotesToggle(checked = shareNotes, onCheckedChange = { vm.setShareNotes(it) })
-            Spacer(modifier = Modifier.height(8.dp))
 
             // QR fallback for the broadcast: scan the host's merged-results
             // code and confirm it through the shared preview.

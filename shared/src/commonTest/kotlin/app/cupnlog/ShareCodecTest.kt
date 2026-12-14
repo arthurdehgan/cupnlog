@@ -4,7 +4,9 @@ import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupColors
 import app.cupnlog.data.CuppingPlan
 import app.cupnlog.data.CupRating
+import app.cupnlog.data.RatingField
 import app.cupnlog.data.SavedSession
+import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.ShareCodec
@@ -352,8 +354,17 @@ class ShareCodecTest {
     private fun sampleRatings(raterId: String, rater: String): List<CupRating> = listOf(
         CupRating(
             cup = 0, raterId = raterId, rater = rater,
-            aroma = 8, flavor = 8, acidity = 7, sweetness = 8, mouthfeel = 7,
-            aftertaste = 8, overall = 8, notes = "florals, tea-like",
+            dryAroma = 7, aroma = 8, flavor = 8, acidity = 7, sweetness = 8, mouthfeel = 7,
+            aftertaste = 8, overall = 8,
+            descriptors = mapOf(
+                RatingField.DRY_AROMA to listOf("fw_jasmine"),
+                RatingField.AROMA to listOf("fw_black_tea"),
+                RatingField.FLAVOR to listOf("fw_blueberry", "fw_dark_choc"),
+                RatingField.MOUTHFEEL to listOf("mf_smooth", "mf_silky"),
+                RatingField.AFTERTASTE to listOf("at_clean", "at_lingering"),
+                RatingField.ACIDITY to listOf("ac_sweet_juicy", "ac_citric"),
+                RatingField.SWEETNESS to listOf("sw_honey"),
+            ),
         ),
         CupRating(cup = 1, raterId = raterId, rater = rater, overall = 7),
         CupRating(cup = 2, raterId = raterId, rater = rater),
@@ -371,17 +382,27 @@ class ShareCodecTest {
             ratedSession(ratings = sampleRatings("rater-1", "Arthur")),
             raterId = "rater-1",
             raterName = "Arthur",
-            notesShared = true,
         )
         val decoded = decodeRatings(encode.url)
         assertEquals(hostId, decoded.hostSessionId)
         assertEquals("rater-1", decoded.raterId)
         assertEquals("Arthur", decoded.raterName)
-        assertTrue(decoded.notesShared)
         assertEquals(3, decoded.ratings.size)
         assertEquals(0, decoded.ratings[0].cup)
+        assertEquals(7, decoded.ratings[0].dryAroma)
         assertEquals(8, decoded.ratings[0].overall)
-        assertEquals("florals, tea-like", decoded.ratings[0].notes)
+        assertEquals(
+            mapOf(
+                RatingField.DRY_AROMA to listOf("fw_jasmine"),
+                RatingField.AROMA to listOf("fw_black_tea"),
+                RatingField.FLAVOR to listOf("fw_blueberry", "fw_dark_choc"),
+                RatingField.MOUTHFEEL to listOf("mf_smooth", "mf_silky"),
+                RatingField.AFTERTASTE to listOf("at_clean", "at_lingering"),
+                RatingField.ACIDITY to listOf("ac_sweet_juicy", "ac_citric"),
+                RatingField.SWEETNESS to listOf("sw_honey"),
+            ),
+            decoded.ratings[0].descriptors,
+        )
         assertEquals(7, decoded.ratings[1].overall)
     }
 
@@ -391,7 +412,6 @@ class ShareCodecTest {
             ratedSession(ratings = sampleRatings("rater-1", "Arthur")),
             raterId = "rater-1",
             raterName = "Arthur",
-            notesShared = true,
         )
         val expected = decodeRatings(encode.url)
         assertEquals(expected, decodeRatings("cofcup://import?v=1&d=${encode.code}"))
@@ -399,16 +419,22 @@ class ShareCodecTest {
     }
 
     @Test
-    fun ratings_notesSharedFalse_dropsNotes() {
-        val encode = ShareCodec.encodeRatings(
-            ratedSession(ratings = sampleRatings("rater-1", "Arthur")),
-            raterId = "rater-1",
-            raterName = "Arthur",
-            notesShared = false,
-        )
-        val decoded = decodeRatings(encode.url)
-        assertFalse(decoded.notesShared)
-        assertTrue(decoded.ratings.all { it.notes.isEmpty() })
+    fun ratings_sanitizesInvalidAndOversizedDescriptors() {
+        val manyWheelIds = SensoryLexicon.flavorWheelFamilies
+            .flatMap { it.subcategories }
+            .flatMap { it.notes }
+            .take(15)
+            .joinToString(",") { "\"${it.id}\"" }
+        val json = """{"v":1,"kind":"ratings","sid":"$hostId","rater":{"id":"r1","name":"A"},""" +
+            """"notesShared":true,"rs":[{"c":0,"o":8,"n":"legacy note","q":{""" +
+            """"f":[$manyWheelIds],"ar":["fw_jasmine","fw_jasmine","mf_smooth","bogus",99],""" +
+            """"o":["fw_fruity"],"zz":["fw_fruity"]}}]}"""
+        val decoded = decodeRatings(payload(json))
+        val rating = decoded.ratings.single()
+        assertEquals(8, rating.overall)
+        assertEquals(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD, rating.descriptors[RatingField.FLAVOR]?.size)
+        assertEquals(listOf("fw_jasmine"), rating.descriptors[RatingField.AROMA])
+        assertNull(rating.descriptors[RatingField.OVERALL])
     }
 
     @Test
@@ -418,7 +444,7 @@ class ShareCodecTest {
             sessionRef = hostId,
         )
         val decoded = decodeRatings(
-            ShareCodec.encodeRatings(joined, "rater-1", "Arthur", notesShared = true).url,
+            ShareCodec.encodeRatings(joined, "rater-1", "Arthur").url,
         )
         assertEquals(hostId, decoded.hostSessionId)
     }
@@ -426,7 +452,7 @@ class ShareCodecTest {
     @Test
     fun ratings_outOfRangeCupSkipped() {
         val json = """{"v":1,"kind":"ratings","sid":"$hostId","rater":{"id":"r1","name":"A"},""" +
-            """"notesShared":true,"rs":[{"c":0,"o":8},{"c":99,"o":3}]}"""
+            """"rs":[{"c":0,"o":8},{"c":99,"o":3}]}"""
         val decoded = decodeRatings(payload(json))
         assertEquals(1, decoded.ratings.size)
         assertEquals(0, decoded.ratings[0].cup)
@@ -435,7 +461,7 @@ class ShareCodecTest {
     @Test
     fun ratings_outOfRangeScoreDropped() {
         val json = """{"v":1,"kind":"ratings","sid":"$hostId","rater":{"id":"r1","name":"A"},""" +
-            """"notesShared":true,"rs":[{"c":0,"o":11,"ar":0}]}"""
+            """"rs":[{"c":0,"o":11,"ar":0}]}"""
         val decoded = decodeRatings(payload(json))
         assertNull(decoded.ratings[0].overall)
         assertNull(decoded.ratings[0].aroma)
@@ -446,7 +472,7 @@ class ShareCodecTest {
         // Identities may only arrive via group_results; a stray co[] in a
         // ratings payload is ignored, not applied.
         val json = """{"v":1,"kind":"ratings","sid":"$hostId","rater":{"id":"r1","name":"A"},""" +
-            """"notesShared":true,"co":[{"n":"Secret","c":1}],"rs":[{"c":0,"o":8}]}"""
+            """"co":[{"n":"Secret","c":1}],"rs":[{"c":0,"o":8}]}"""
         val decoded = decodeRatings(payload(json))
         assertEquals(1, decoded.ratings.size)
         assertEquals(8, decoded.ratings[0].overall)
@@ -461,6 +487,10 @@ class ShareCodecTest {
         assertNull(decoded.revealCoffees)
         assertEquals(6, decoded.ratings.size)
         assertEquals(setOf("rater-1", "rater-2"), decoded.ratings.map { it.raterId }.toSet())
+        assertEquals(
+            listOf("fw_blueberry", "fw_dark_choc"),
+            decoded.ratings.first { it.raterId == "rater-1" && it.cup == 0 }.descriptors[RatingField.FLAVOR],
+        )
     }
 
     @Test
@@ -477,11 +507,51 @@ class ShareCodecTest {
     }
 
     @Test
-    fun groupResults_scoresOnly_omitsNotes() {
-        val session = ratedSession(ratings = sampleRatings("rater-1", "Arthur"))
-        val full = ShareCodec.encodeGroupResults(session, includeNotes = true)
-        val lean = ShareCodec.encodeGroupResults(session, includeNotes = false)
-        assertTrue(decodeGroup(lean.url).ratings.all { it.notes.isEmpty() })
-        assertTrue(lean.code.length <= full.code.length)
+    fun eightCupsWithRatingsAndDescriptors_fitInQrGuard() {
+        val eightCupRatings = (0 until 8).map { cup ->
+            CupRating(
+                cup = cup,
+                raterId = "rater-1",
+                rater = "Arthur",
+                dryAroma = 7,
+                aroma = 8,
+                flavor = 8,
+                acidity = 7,
+                sweetness = 8,
+                mouthfeel = 7,
+                aftertaste = 8,
+                overall = 8,
+                descriptors = mapOf(
+                    RatingField.DRY_AROMA to listOf("fw_jasmine", "fw_orange_blossom"),
+                    RatingField.AROMA to listOf("fw_berry", "fw_blueberry"),
+                    RatingField.FLAVOR to listOf("fw_orange", "fw_dark_choc", "fw_caramel"),
+                    RatingField.MOUTHFEEL to listOf("mf_smooth", "mf_silky"),
+                    RatingField.AFTERTASTE to listOf("at_clean", "at_lingering"),
+                    RatingField.ACIDITY to listOf("ac_sweet_juicy", "ac_citric"),
+                    RatingField.SWEETNESS to listOf("sw_honey", "sw_brown_sugar"),
+                ),
+            )
+        }
+        val bigSession = SavedSession(
+            id = hostId,
+            createdAtMs = 1_700_000_000_000,
+            plan = CuppingPlan(
+                cupSizeMl = 150,
+                cupCount = 8,
+                coffees = CupColors.defaultCoffees(8),
+                sessionName = "Big 8-cup session",
+            ),
+            status = SessionStatus.DONE,
+            ratings = eightCupRatings,
+        )
+        val encoded = ShareCodec.encodeRatings(bigSession, "rater-1", "Arthur")
+        assertTrue(encoded.fitsQr, "8-cup ratings URL length ${encoded.url.length} exceeded QR guard")
+        assertTrue(encoded.url.length <= ShareCodec.QR_SAFE_URL_CHARS)
+        val decoded = decodeRatings(encoded.url)
+        assertEquals(8, decoded.ratings.size)
+        assertEquals(
+            listOf("fw_orange", "fw_dark_choc", "fw_caramel"),
+            decoded.ratings[7].descriptors[RatingField.FLAVOR],
+        )
     }
 }

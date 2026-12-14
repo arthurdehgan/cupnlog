@@ -203,9 +203,18 @@ fun ImportPreviewScreen(vm: CuppingViewModel) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         val cups = ratings.ratings.size
+                        val descriptorCount = ratings.ratings.sumOf { r ->
+                            r.descriptors.values.sumOf { it.size }
+                        }
                         Text(
-                            "$cups cup" + if (cups == 1) "" else "s" + " rated" +
-                                if (ratings.notesShared) " · notes included" else "",
+                            buildString {
+                                append(cups).append(" cup").append(if (cups == 1) "" else "s")
+                                    .append(" rated")
+                                if (descriptorCount > 0) {
+                                    append(" · ").append(descriptorCount)
+                                        .append(" descriptor").append(if (descriptorCount == 1) "" else "s")
+                                }
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

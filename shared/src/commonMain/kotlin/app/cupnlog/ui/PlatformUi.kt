@@ -19,8 +19,7 @@ expect val platformSupportsSetupSharing: Boolean
 
 /**
  * Whether this platform exposes end-of-session ratings collecting and sending
- * (Nearby Connections / QR exchange and note-sharing consent). True on Android;
- * false on iOS v1.0.
+ * (Nearby Connections / QR exchange). True on Android; false on iOS v1.0.
  */
 expect val platformSupportsRatingsExchange: Boolean
 

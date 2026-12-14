@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.cupnlog.data.NearbyExchange
@@ -61,8 +58,6 @@ import kotlinx.coroutines.flow.update
 fun CollectRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Screen) {
     val history by vm.history.collectAsState()
     val myName by vm.myName.collectAsState()
-    val myId by vm.myId.collectAsState()
-    val shareNotes by vm.shareNotes.collectAsState()
     val session = history.firstOrNull { it.id == sessionId }
 
     val state = vm.hostExchangeState
@@ -230,9 +225,6 @@ fun CollectRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Scre
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            NotesToggle(checked = shareNotes, onCheckedChange = { vm.setShareNotes(it) })
-            Spacer(modifier = Modifier.height(8.dp))
-
             OutlinedButton(
                 onClick = { vm.openScanner(Screen.CollectRatings(sessionId, returnTo)) },
                 modifier = Modifier.fillMaxWidth(),
@@ -243,21 +235,9 @@ fun CollectRatingsScreen(vm: CuppingViewModel, sessionId: String, returnTo: Scre
                 onClick = {
                     val current = vm.history.value.firstOrNull { it.id == sessionId }
                     if (current != null) {
-                        // The host's own notes follow the same per-person toggle:
-                        // off strips them from the broadcast (others keep theirs).
-                        val shared = if (shareNotes) {
-                            current
-                        } else {
-                            current.copy(
-                                ratings = current.ratings.map {
-                                    if (it.raterId == myId) it.copy(notes = "") else it
-                                },
-                            )
-                        }
-                        val full = ShareCodec.encodeGroupResults(shared, includeNotes = true)
+                        val full = ShareCodec.encodeGroupResults(current)
                         exchange.broadcast(full.code.encodeToByteArray())
-                        state.resultsEncode.value =
-                            if (full.fitsQr) full else ShareCodec.encodeGroupResults(shared, includeNotes = false)
+                        state.resultsEncode.value = full
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -303,28 +283,6 @@ internal class HostExchangeState {
     }
 }
 
-/** The per-person notes toggle, shared by the collect and send screens. */
-@Composable
-internal fun NotesToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "Include my notes when sharing",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "Others see your tasting notes with your scores. You always see your own " +
-                    "notes regardless.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
 @Composable
 private fun PendingRatingsCard(
     ratings: ShareCodec.SharedRatings,
@@ -332,9 +290,13 @@ private fun PendingRatingsCard(
     onSkip: () -> Unit,
 ) {
     val cups = ratings.ratings.size
+    val descriptorCount = ratings.ratings.sumOf { r -> r.descriptors.values.sumOf { it.size } }
     val cupLine = buildString {
         append(cups).append(" cup").append(if (cups == 1) "" else "s").append(" rated")
-        if (ratings.notesShared) append(" · notes included")
+        if (descriptorCount > 0) {
+            append(" · ").append(descriptorCount)
+                .append(" descriptor").append(if (descriptorCount == 1) "" else "s")
+        }
     }
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {

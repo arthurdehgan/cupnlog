@@ -289,10 +289,6 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            if (rating.notes.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(rating.notes, style = MaterialTheme.typography.bodySmall)
-            }
         }
     }
 }

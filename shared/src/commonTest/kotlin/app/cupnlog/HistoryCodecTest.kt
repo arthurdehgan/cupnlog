@@ -3,7 +3,9 @@ package app.cupnlog
 import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.HistoryCodec
+import app.cupnlog.data.RatingField
 import app.cupnlog.data.SavedSession
+import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import kotlin.test.assertEquals
@@ -79,6 +81,7 @@ class HistoryCodecTest {
                     cup = 0,
                     raterId = "r1",
                     rater = "Arthur",
+                    dryAroma = 7,
                     aroma = 8,
                     flavor = 7,
                     acidity = 6,
@@ -86,7 +89,15 @@ class HistoryCodecTest {
                     mouthfeel = 4,
                     aftertaste = 3,
                     overall = 9,
-                    notes = "florals, tea-like",
+                    descriptors = mapOf(
+                        RatingField.DRY_AROMA to listOf("fw_jasmine"),
+                        RatingField.AROMA to listOf("fw_berry", "fw_blueberry"),
+                        RatingField.FLAVOR to listOf("fw_orange", "fw_dark_choc"),
+                        RatingField.MOUTHFEEL to listOf("mf_smooth", "mf_silky"),
+                        RatingField.AFTERTASTE to listOf("at_clean", "at_lingering"),
+                        RatingField.ACIDITY to listOf("ac_sweet_juicy", "ac_citric"),
+                        RatingField.SWEETNESS to listOf("sw_honey"),
+                    ),
                 ),
                 CupRating(cup = 1, raterId = "r2"),
             ),
@@ -176,6 +187,31 @@ class HistoryCodecTest {
             """[{"id":"old","createdAt":1,"cupSizeMl":150,"cupCount":1,"coffees":[]},
                {"id":"new","createdAt":2,"cupSizeMl":150,"cupCount":1,"coffees":[]}]"""
         assertEquals("new", HistoryCodec.decode(json).first().id)
+    }
+
+    @Test
+    fun legacy_notes_key_is_ignored_and_invalid_descriptors_are_sanitized() {
+        val manyWheelIds = SensoryLexicon.flavorWheelFamilies
+            .flatMap { it.subcategories }
+            .flatMap { it.notes }
+            .take(15)
+            .joinToString(",") { "\"${it.id}\"" }
+        val json =
+            """[{"id":"a","createdAt":1,"cupSizeMl":150,"cupCount":1,"coffees":[],
+               "ratings":[{"cup":0,"raterId":"r1","aroma":8,"notes":"legacy note",
+               "descriptors":{
+                 "f":[$manyWheelIds],
+                 "ar":["fw_jasmine","fw_jasmine","mf_smooth","bogus",123],
+                 "m":["mf_smooth","fw_fruity"],
+                 "o":["fw_fruity"],
+                 "unknown":["fw_fruity"]
+               }}]}]"""
+        val rating = HistoryCodec.decode(json).single().ratings.single()
+        assertEquals(8, rating.aroma)
+        assertEquals(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD, rating.descriptors[RatingField.FLAVOR]?.size)
+        assertEquals(listOf("fw_jasmine"), rating.descriptors[RatingField.AROMA])
+        assertEquals(listOf("mf_smooth"), rating.descriptors[RatingField.MOUTHFEEL])
+        assertNull(rating.descriptors[RatingField.OVERALL])
     }
 
     @Test

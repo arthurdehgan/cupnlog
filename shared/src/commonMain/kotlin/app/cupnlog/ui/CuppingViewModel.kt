@@ -20,7 +20,9 @@ import app.cupnlog.data.isRated
 import app.cupnlog.data.reveal
 import app.cupnlog.data.matchAndReveal
 import app.cupnlog.data.toCompleted
+import app.cupnlog.data.withDescriptors
 import app.cupnlog.data.withScore
+import app.cupnlog.data.withToggledDescriptor
 import app.cupnlog.data.monotonicNowMs
 import app.cupnlog.data.nowEpochMs
 import app.cupnlog.data.randomUuidString
@@ -288,13 +290,6 @@ class CuppingViewModel(
     /** The display name the Settings field edits (synchronous, see [_myName]). */
     val myName: StateFlow<String> = _myName
 
-    /** Whether this device shares its tasting notes with the group (default on). */
-    val shareNotes: StateFlow<Boolean> = repository.shareNotes.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = true,
-    )
-
     fun setSoundOn(enabled: Boolean) {
         viewModelScope.launch { repository.setSoundOn(enabled) }
     }
@@ -312,11 +307,6 @@ class CuppingViewModel(
     fun setMyName(name: String) {
         _myName.value = name.take(CuppingRepository.MY_NAME_MAX_LENGTH)
         viewModelScope.launch { repository.setMyName(name) }
-    }
-
-    /** Whether this device's tasting notes travel with its shared ratings. */
-    fun setShareNotes(enabled: Boolean) {
-        viewModelScope.launch { repository.setShareNotes(enabled) }
     }
 
     /** Generates this device's stable rater id on first use (idempotent). */
@@ -441,11 +431,22 @@ class CuppingViewModel(
         _ratingMode.value = mode
     }
 
-    /** Sets a cup's free-text notes, capped at 500 characters. */
-    fun setCupRatingNotes(cup: Int, notes: String) {
+    /** Toggles one quality descriptor for [cup] and [field]; edits live in the VM only. */
+    fun toggleCupDescriptor(cup: Int, field: RatingField, id: String) {
         if (cup !in 0 until liveCupCount()) return
         _myRatings.update { current ->
-            val updated = (current[cup] ?: CupRating(cup = cup, raterId = "")).copy(notes = notes.take(500))
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = ""))
+                .withToggledDescriptor(field, id)
+            if (updated.isRated) current + (cup to updated) else current - cup
+        }
+    }
+
+    /** Replaces the quality descriptors for [cup] and [field]; edits live in the VM only. */
+    fun setCupDescriptors(cup: Int, field: RatingField, ids: List<String>) {
+        if (cup !in 0 until liveCupCount()) return
+        _myRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = ""))
+                .withDescriptors(field, ids)
             if (updated.isRated) current + (cup to updated) else current - cup
         }
     }
@@ -1051,7 +1052,7 @@ class CuppingViewModel(
 
     /**
      * Absorbs merged results into the local (joined) copy: everyone's entries
-     * except this device's own (own ratings + notes stay local, decision 8).
+     * except this device's own (own ratings and descriptors stay local).
      * A blind reveal backfills the position-ordered identities and stamps
      * `revealedAtMs` exactly once; see [RatingMerge].
      */

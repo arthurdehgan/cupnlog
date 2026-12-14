@@ -7,7 +7,7 @@ package app.cupnlog.data
  *
  *  - which session a payload targets (own `id` or a joined copy's `sessionRef`),
  *  - replace-per-`raterId` (a re-submission is the rater's latest set),
- *  - a guest's own ratings/notes staying local when it absorbs group results,
+ *  - a guest's own ratings/descriptors staying local when it absorbs group results,
  *  - a blind reveal being stamped exactly once.
  */
 object RatingMerge {
@@ -37,9 +37,7 @@ object RatingMerge {
 
     /**
      * Replaces everyone else's entries from a complete group-results snapshot
-     * in a guest's copy. This device's own entries are kept untouched (decision
-     * 8: own ratings + notes stay local, even when they were shared without
-     * notes).
+     * in a guest's copy. This device's own entries are kept untouched.
      */
     fun mergeOthers(
         current: List<CupRating>,

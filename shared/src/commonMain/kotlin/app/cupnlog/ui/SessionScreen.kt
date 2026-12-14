@@ -49,6 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,10 +71,13 @@ import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.blindDoneInstruction
 import app.cupnlog.data.blindedByPosition
+import app.cupnlog.data.descriptorsFor
 import app.cupnlog.data.isRated
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ConfirmDialog
+import app.cupnlog.ui.components.DescriptorChipRow
+import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
 import app.cupnlog.ui.components.ScorePickerBar
 import app.cupnlog.ui.components.StatLine
@@ -430,6 +436,7 @@ private fun ReadyToStartContent(
             Spacer(modifier = Modifier.height(12.dp))
         }
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            var dryAromaWheelCup by remember(plan) { mutableStateOf<Int?>(null) }
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     "Dry aroma (optional)",
@@ -438,9 +445,8 @@ private fun ReadyToStartContent(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Smell the dry grounds and optionally rate aroma intensity from 1 to 10. " +
-                        "Use 1 for very faint and 10 for very intense. This is separate " +
-                        "from the brewed aroma score.",
+                    "Smell the dry grounds and optionally rate intensity (1 to 10) and pick " +
+                        "flavour wheel descriptors. This is separate from brewed aroma.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -450,9 +456,23 @@ private fun ReadyToStartContent(
                         label = if (plan.blind) "Cup ${cup + 1}"
                         else plan.coffees.getOrNull(cup)?.displayName ?: "Cup ${cup + 1}",
                         score = myRatings[cup]?.dryAroma,
+                        descriptors = myRatings[cup]?.descriptorsFor(RatingField.DRY_AROMA).orEmpty(),
                         onScore = { vm.setCupRatingScore(cup, RatingField.DRY_AROMA, it) },
+                        onOpenWheel = { dryAromaWheelCup = cup },
                     )
                 }
+            }
+            dryAromaWheelCup?.takeIf { it in 0 until plan.cupCount }?.let { cup ->
+                val cupTitle = if (plan.blind) "Cup ${cup + 1}"
+                else plan.coffees.getOrNull(cup)?.displayName ?: "Cup ${cup + 1}"
+                FlavorWheelPickerDialog(
+                    field = RatingField.DRY_AROMA,
+                    cupTitle = cupTitle,
+                    selectedIds = myRatings[cup]?.descriptorsFor(RatingField.DRY_AROMA).orEmpty(),
+                    onToggle = { vm.toggleCupDescriptor(cup, RatingField.DRY_AROMA, it) },
+                    onClear = { vm.setCupDescriptors(cup, RatingField.DRY_AROMA, emptyList()) },
+                    onDismiss = { dryAromaWheelCup = null },
+                )
             }
         }
     } else {
@@ -481,7 +501,9 @@ private fun ReadyToStartContent(
 private fun DryAromaPreparationRow(
     label: String,
     score: Int?,
+    descriptors: List<String>,
     onScore: (Int?) -> Unit,
+    onOpenWheel: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Row(
@@ -500,6 +522,12 @@ private fun DryAromaPreparationRow(
             value = score,
             onValueChange = onScore,
             labelForAccessibility = "Dry aroma intensity for $label",
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        DescriptorChipRow(
+            selectedIds = descriptors,
+            actionLabel = if (descriptors.isEmpty()) "Flavour wheel" else "Edit",
+            onActionClick = onOpenWheel,
         )
     }
 }

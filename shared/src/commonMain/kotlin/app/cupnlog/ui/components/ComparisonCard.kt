@@ -33,11 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cupnlog.data.CoffeeEntry
@@ -88,7 +85,7 @@ fun ComparisonCard(
             if (raterOrder.size > 1) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    "Tap Average or any taster to inspect attributes and notes.",
+                    "Tap Average or any taster to inspect attributes and descriptors.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -251,8 +248,6 @@ private fun CupComparisonRow(
                 Spacer(modifier = Modifier.height(10.dp))
                 GroupAverageBreakdown(
                     entries = entries,
-                    raterOrder = raterOrder,
-                    myId = myId,
                 )
             }
             is ComparisonDetailSource.Rater -> {
@@ -285,8 +280,6 @@ private fun CupComparisonRow(
 @Composable
 private fun GroupAverageBreakdown(
     entries: List<CupRating>,
-    raterOrder: List<Pair<String, String>>,
-    myId: String,
 ) {
     val brewedFields = RatingField.entries.filter {
         it != RatingField.OVERALL && it != RatingField.DRY_AROMA
@@ -319,34 +312,6 @@ private fun GroupAverageBreakdown(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val notesByRater = raterOrder.mapNotNull { (raterId, raterName) ->
-        val note = entries.firstOrNull { it.raterId == raterId }?.notes?.trim().orEmpty()
-        if (note.isBlank()) null
-        else {
-            val display = if (raterId == myId) {
-                raterName.ifBlank { "You" }
-            } else {
-                raterName.ifBlank { "Rater" }
-            }
-            display to note
-        }
-    }
-    if (notesByRater.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            notesByRater.forEach { (author, note) ->
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                            append("$author: ")
-                        }
-                        append(note)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -391,10 +356,6 @@ private fun RaterBreakdown(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (rating.notes.isNotBlank()) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(rating.notes, style = MaterialTheme.typography.bodySmall)
-    }
 }
 
 /** One rater's Overall box (score or a quiet dash) with the rater's name. */

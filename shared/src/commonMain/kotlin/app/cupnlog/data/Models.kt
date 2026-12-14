@@ -89,9 +89,9 @@ enum class SessionStatus { PLANNED, DONE }
 enum class SessionOrigin { OWN, JOINED }
 
 /**
- * One rater's scores for one cup. Dry aroma is captured before the timer;
- * brewed attributes are informational only; [overall] is strictly manual and
- * never derived from any other score.
+ * One rater's scores and quality descriptors for one cup. Dry aroma is captured
+ * before the timer; brewed attributes are informational only; [overall] is
+ * strictly manual and never derived from any other score.
  */
 data class CupRating(
     /** Zero-based index of the cup, matching the plan's coffees position. */
@@ -109,7 +109,8 @@ data class CupRating(
     val mouthfeel: Int? = null,
     val aftertaste: Int? = null,
     val overall: Int? = null,
-    val notes: String = "",
+    /** Optional SCA/WCR quality descriptor IDs per attribute (never populated for OVERALL). */
+    val descriptors: Map<RatingField, List<String>> = emptyMap(),
 )
 
 /** Dry Aroma, the six brewed attributes and strictly manual Overall (all 1–10). */
@@ -122,6 +123,30 @@ enum class RatingField(val label: String) {
     ACIDITY("Acidity"),
     SWEETNESS("Sweetness"),
     OVERALL("Overall"),
+}
+
+/** Compact JSON wire key shared by HistoryCodec and ShareCodec for descriptor maps. */
+internal val RatingField.descriptorWireKey: String?
+    get() = when (this) {
+        RatingField.DRY_AROMA -> "da"
+        RatingField.AROMA -> "ar"
+        RatingField.FLAVOR -> "f"
+        RatingField.MOUTHFEEL -> "m"
+        RatingField.AFTERTASTE -> "at"
+        RatingField.ACIDITY -> "a"
+        RatingField.SWEETNESS -> "sw"
+        RatingField.OVERALL -> null
+    }
+
+internal fun ratingFieldFromWireKey(key: String): RatingField? = when (key) {
+    "da" -> RatingField.DRY_AROMA
+    "ar" -> RatingField.AROMA
+    "f" -> RatingField.FLAVOR
+    "m" -> RatingField.MOUTHFEEL
+    "at" -> RatingField.AFTERTASTE
+    "a" -> RatingField.ACIDITY
+    "sw" -> RatingField.SWEETNESS
+    else -> null
 }
 
 /** Sets one score field; a null value means "not rated". */
@@ -148,14 +173,55 @@ fun CupRating.scoreFor(field: RatingField): Int? = when (field) {
     RatingField.OVERALL -> overall
 }
 
+/** Reads selected quality descriptor IDs for [field]. */
+fun CupRating.descriptorsFor(field: RatingField): List<String> = descriptors[field].orEmpty()
+
+/** Replaces quality descriptor IDs for [field], sanitizing against [SensoryLexicon]. */
+fun CupRating.withDescriptors(field: RatingField, ids: List<String>): CupRating {
+    val sanitized = ids
+        .filter { SensoryLexicon.isValidFor(field, it) }
+        .distinct()
+        .take(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD)
+    val updated = if (sanitized.isEmpty()) descriptors - field else descriptors + (field to sanitized)
+    return copy(descriptors = updated)
+}
+
+/**
+ * Toggles one quality descriptor ID for [field]. Invalid IDs are ignored, per-field
+ * counts are capped at [SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD], unselecting a parent
+ * chip (e.g. `mf_smooth`) also clears its sub-chips so hidden selections are never trapped,
+ * and selecting a sub-chip ensures its parent is selected.
+ */
+fun CupRating.withToggledDescriptor(field: RatingField, id: String): CupRating {
+    if (!SensoryLexicon.isValidFor(field, id)) return this
+    val current = descriptorsFor(field)
+    val next = if (id in current) {
+        val children = SensoryLexicon.subOptionIds(id)
+        current.filterNot { it == id || it in children }
+    } else {
+        if (current.size >= SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD) return this
+        val parentId = SensoryLexicon.descriptorById(id)?.parentId
+        buildList {
+            addAll(current)
+            if (parentId != null && parentId !in current && size < SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD) {
+                add(parentId)
+            }
+            if (size < SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD) {
+                add(id)
+            }
+        }
+    }
+    return withDescriptors(field, next)
+}
+
 /**
  * The "rated" definition: a cup counts as rated if any score (Dry Aroma,
- * attribute, Overall, or notes) exists. Nothing gates Done on ratings.
+ * attribute, Overall) or quality descriptor exists. Nothing gates Done on ratings.
  */
 val CupRating.isRated: Boolean
     get() = dryAroma != null || aroma != null || flavor != null || acidity != null ||
         sweetness != null || mouthfeel != null || aftertaste != null || overall != null ||
-        notes.isNotBlank()
+        descriptors.values.any { it.isNotEmpty() }
 
 /** A session stored in the history: planned set-ups, finished runs, joined copies. */
 data class SavedSession(

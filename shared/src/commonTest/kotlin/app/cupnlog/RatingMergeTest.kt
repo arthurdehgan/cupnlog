@@ -3,6 +3,7 @@ package app.cupnlog
 import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.CuppingPlan
+import app.cupnlog.data.RatingField
 import app.cupnlog.data.RatingMerge
 import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
@@ -50,8 +51,18 @@ class RatingMergeTest {
         ratings = ratings,
     )
 
-    private fun rating(cup: Int, overall: Int, raterId: String = "a", notes: String = "") =
-        CupRating(cup = cup, raterId = raterId, rater = "Rater $raterId", overall = overall, notes = notes)
+    private fun rating(
+        cup: Int,
+        overall: Int,
+        raterId: String = "a",
+        descriptors: Map<RatingField, List<String>> = emptyMap(),
+    ) = CupRating(
+        cup = cup,
+        raterId = raterId,
+        rater = "Rater $raterId",
+        overall = overall,
+        descriptors = descriptors,
+    )
 
     private fun ratingsPayload(
         sid: String = "host-1",
@@ -61,7 +72,6 @@ class RatingMergeTest {
         hostSessionId = sid,
         raterId = raterId,
         raterName = "Rater $raterId",
-        notesShared = true,
         ratings = entries,
     )
 
@@ -125,8 +135,9 @@ class RatingMergeTest {
     }
 
     @Test
-    fun group_results_keep_this_devices_own_ratings_and_notes() {
-        val mine = rating(0, 8, raterId = "me", notes = "my private note")
+    fun group_results_keep_this_devices_own_ratings_and_descriptors() {
+        val myDescriptors = mapOf(RatingField.FLAVOR to listOf("fw_blueberry"))
+        val mine = rating(0, 8, raterId = "me", descriptors = myDescriptors)
         val guest = session(
             id = "local",
             sessionRef = "host-1",
@@ -136,7 +147,7 @@ class RatingMergeTest {
         val results = ShareCodec.SharedGroupResults(
             hostSessionId = "host-1",
             ratings = listOf(
-                rating(0, 8, raterId = "me", notes = ""), // the copy shared without notes
+                rating(0, 8, raterId = "me"), // stale copy from host
                 rating(0, 6, raterId = "host"),
             ),
             revealCoffees = null,
@@ -149,7 +160,7 @@ class RatingMergeTest {
             nowMs = 5_000L,
         )!!
         val own = merged.ratings.first { it.raterId == "me" }
-        assertEquals("my private note", own.notes)
+        assertEquals(myDescriptors, own.descriptors)
         assertEquals(8, own.overall)
         assertTrue(merged.ratings.any { it.raterId == "host" })
         assertEquals(2, merged.ratings.size)

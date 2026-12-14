@@ -25,15 +25,6 @@ interface CuppingRepository {
     /** This device's participant display name (decided lazily, editable in Settings). */
     val myName: Flow<String>
 
-    /**
-     * Whether this device's tasting notes are shared with the group (on by
-     * default, settled decision 8). The owner always sees its own notes
-     * locally regardless; this only controls what leaves the device.
-     */
-    val shareNotes: Flow<Boolean>
-
-    suspend fun setShareNotes(enabled: Boolean)
-
     suspend fun setSoundOn(enabled: Boolean)
 
     suspend fun setVibrateOn(enabled: Boolean)

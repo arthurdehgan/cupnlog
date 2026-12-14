@@ -56,14 +56,6 @@ class IosCuppingRepository : CuppingRepository {
     private val _myName = MutableStateFlow(defaults.stringForKey(KEY_MY_NAME).orEmpty())
     override val myName: Flow<String> = _myName.asStateFlow()
 
-    private val _shareNotes = MutableStateFlow(storedBoolean(KEY_SHARE_NOTES, default = true))
-    override val shareNotes: Flow<Boolean> = _shareNotes.asStateFlow()
-
-    override suspend fun setShareNotes(enabled: Boolean) {
-        _shareNotes.value = enabled
-        persist()
-    }
-
     override suspend fun setSoundOn(enabled: Boolean) {
         _soundOn.value = enabled
         persist()
@@ -108,7 +100,6 @@ class IosCuppingRepository : CuppingRepository {
         defaults.setBool(_vibrateOn.value, forKey = KEY_VIBRATE)
         defaults.setObject(_myId.value, forKey = KEY_MY_ID)
         defaults.setObject(_myName.value, forKey = KEY_MY_NAME)
-        defaults.setBool(_shareNotes.value, forKey = KEY_SHARE_NOTES)
     }
 
     private companion object {
@@ -118,7 +109,6 @@ class IosCuppingRepository : CuppingRepository {
         const val KEY_VIBRATE = "vibrate_on_next_step"
         const val KEY_MY_ID = "my_id"
         const val KEY_MY_NAME = "my_name"
-        const val KEY_SHARE_NOTES = "share_notes"
     }
 }
 

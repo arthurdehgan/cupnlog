@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -32,10 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +57,14 @@ import app.cupnlog.data.CuppingPlan
 import app.cupnlog.data.CuppingStep
 import app.cupnlog.data.CuppingTimeline
 import app.cupnlog.data.RatingField
+import app.cupnlog.data.SensoryLexicon
+import app.cupnlog.data.descriptorsFor
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
+import app.cupnlog.ui.components.AttributeQualityDialog
+import app.cupnlog.ui.components.AttributeQualityPicker
+import app.cupnlog.ui.components.DescriptorChipRow
+import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
 import app.cupnlog.ui.components.ScorePickerBar
 import app.cupnlog.ui.components.SwatchCircle
@@ -100,7 +105,7 @@ fun RatingsScreen(vm: CuppingViewModel) {
     // The entry mode itself lives in the view model (session-scoped). The
     // expanded category is screen-local: returning re-collapses the list.
     var expandedField by rememberSaveable { mutableStateOf<String?>(null) }
-    var notesCup by remember { mutableStateOf<Int?>(null) }
+    var descriptorTarget by remember { mutableStateOf<Pair<Int, RatingField>?>(null) }
 
     Scaffold(
         topBar = {
@@ -214,7 +219,7 @@ fun RatingsScreen(vm: CuppingViewModel) {
                                 if (expandedField == field.name) null else field.name
                         },
                         onScore = { cup, value -> vm.setCupRatingScore(cup, field, value) },
-                        onNotes = { notesCup = it },
+                        onEditDescriptors = { cup -> descriptorTarget = cup to field },
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -235,14 +240,29 @@ fun RatingsScreen(vm: CuppingViewModel) {
         )
     }
 
-    notesCup?.let { cup ->
-        NotesDialog(
-            plan = plan,
-            cup = cup,
-            rating = ratings[cup],
-            onNotes = { vm.setCupRatingNotes(cup, it) },
-            onDismiss = { notesCup = null },
-        )
+    descriptorTarget?.let { (cup, field) ->
+        val coffee = plan.coffees.getOrNull(cup)
+        val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
+        val selected = ratings[cup]?.descriptorsFor(field).orEmpty()
+        if (SensoryLexicon.usesFlavorWheel(field)) {
+            FlavorWheelPickerDialog(
+                field = field,
+                cupTitle = cupTitle,
+                selectedIds = selected,
+                onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+                onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
+                onDismiss = { descriptorTarget = null },
+            )
+        } else if (SensoryLexicon.supportsDescriptors(field)) {
+            AttributeQualityDialog(
+                field = field,
+                cupTitle = cupTitle,
+                selectedIds = selected,
+                onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+                onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
+                onDismiss = { descriptorTarget = null },
+            )
+        }
     }
 }
 
@@ -288,7 +308,7 @@ private fun CompactTimerCard(elapsedSec: Long, current: CuppingStep) {
 }
 
 /** Slim live timer strip kept pinned at the top of the full-screen per-cup
- *  editor so the countdown stays visible while scoring or writing notes. */
+ *  editor so the countdown stays visible while scoring or picking descriptors. */
 @Composable
 private fun EditorTimerStrip(elapsedSec: Long, current: CuppingStep) {
     val next = CuppingTimeline.nextStep(current)
@@ -393,8 +413,9 @@ private fun CupRow(cup: Int, plan: CuppingPlan, rating: CupRating?, onClick: () 
 
 /**
  * Full-screen per-cup editor: slim live timer strip, six informational 1–10
- * score bars, the strictly manual Overall (1–10), and notes capped at 500 chars.
- * Tapping an unrated score sets it directly; tapping the selected score clears it.
+ * intensity bars with SCA/WCR quality descriptors, and the strictly manual
+ * Overall (1–10). Tapping an unrated score sets it directly; tapping the
+ * selected score clears it.
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -409,6 +430,9 @@ private fun CupRatingEditor(
 ) {
     val coffee = plan.coffees.getOrNull(cup)
     val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
+    var wheelField by remember { mutableStateOf<RatingField?>(null) }
+    var expandedQualityFields by remember { mutableStateOf<Set<RatingField>>(emptySet()) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = platformDialogProperties(),
@@ -451,20 +475,68 @@ private fun CupRatingEditor(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                val dryDescriptors = rating?.descriptorsFor(RatingField.DRY_AROMA).orEmpty()
+                if (dryDescriptors.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    DescriptorChipRow(selectedIds = dryDescriptors)
+                }
                 Text(
-                    "Tap a score to set it, or tap again to clear.",
+                    "Tap a score to set intensity, or tap again to clear.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                 )
                 RatingField.entries
                     .filter { it != RatingField.DRY_AROMA && it != RatingField.OVERALL }
                     .forEach { field ->
+                        val selectedDescriptors = rating?.descriptorsFor(field).orEmpty()
                         AttributeScoreRow(
                             label = field.label,
                             value = rating?.scoreFor(field),
                             onValueChange = { vm.setCupRatingScore(cup, field, it) },
                         )
+                        if (SensoryLexicon.usesFlavorWheel(field)) {
+                            DescriptorChipRow(
+                                selectedIds = selectedDescriptors,
+                                actionLabel = if (selectedDescriptors.isEmpty()) "Flavour wheel" else "Edit",
+                                onActionClick = { wheelField = field },
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        } else if (SensoryLexicon.supportsDescriptors(field)) {
+                            val isExpanded = field in expandedQualityFields
+                            if (!isExpanded) {
+                                DescriptorChipRow(
+                                    selectedIds = selectedDescriptors,
+                                    actionLabel = if (selectedDescriptors.isEmpty()) "Quality" else "Edit",
+                                    onActionClick = { expandedQualityFields = expandedQualityFields + field },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "Quality descriptors",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = { expandedQualityFields = expandedQualityFields - field },
+                                        ) {
+                                            Text("Done")
+                                        }
+                                    }
+                                    AttributeQualityPicker(
+                                        field = field,
+                                        selectedIds = selectedDescriptors,
+                                        onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -478,16 +550,6 @@ private fun CupRatingEditor(
                     onValueChange = { vm.setCupRatingScore(cup, RatingField.OVERALL, it) },
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = rating?.notes ?: "",
-                    onValueChange = { vm.setCupRatingNotes(cup, it) },
-                    label = { Text("Notes") },
-                    placeholder = { Text("Aroma, impressions\u2026") },
-                    supportingText = { Text("${(rating?.notes ?: "").length}/500") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { vm.clearCupRating(cup) }) {
                         Text("Clear rating")
@@ -499,6 +561,17 @@ private fun CupRatingEditor(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    wheelField?.let { field ->
+        FlavorWheelPickerDialog(
+            field = field,
+            cupTitle = cupTitle,
+            selectedIds = rating?.descriptorsFor(field).orEmpty(),
+            onToggle = { vm.toggleCupDescriptor(cup, field, it) },
+            onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
+            onDismiss = { wheelField = null },
+        )
     }
 }
 
@@ -556,9 +629,12 @@ private fun CategoryRow(
     expanded: Boolean,
     onToggle: () -> Unit,
     onScore: (cup: Int, value: Int?) -> Unit,
-    onNotes: (cup: Int) -> Unit,
+    onEditDescriptors: (cup: Int) -> Unit,
 ) {
-    val ratedCount = (0 until plan.cupCount).count { ratings[it]?.scoreFor(field) != null }
+    val ratedCount = (0 until plan.cupCount).count { cup ->
+        val r = ratings[cup]
+        r?.scoreFor(field) != null || r?.descriptorsFor(field)?.isNotEmpty() == true
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         tonalElevation = 2.dp,
@@ -618,10 +694,15 @@ private fun CategoryRow(
                         else coffee?.displayName ?: "Cup ${cup + 1}"
                         CategoryCupPicker(
                             name = name,
-                            fieldLabel = field.label,
+                            field = field,
                             value = ratings[cup]?.scoreFor(field),
+                            descriptors = ratings[cup]?.descriptorsFor(field).orEmpty(),
                             onValueChange = { onScore(cup, it) },
-                            onNotes = { onNotes(cup) },
+                            onEditDescriptors = if (SensoryLexicon.supportsDescriptors(field)) {
+                                { onEditDescriptors(cup) }
+                            } else {
+                                null
+                            },
                             swatch = {
                                 // Blind rows keep the neutral, label-less swatch.
                                 if (plan.blind) {
@@ -643,66 +724,16 @@ private fun CategoryRow(
     }
 }
 
-/**
- * Notes for one cup, opened from the notes icon in "By category" mode (the
- * per-cup editor owns notes in "By cup" mode). Edits apply to the view model
- * immediately, like everywhere else on this screen.
- */
-@Composable
-private fun NotesDialog(
-    plan: CuppingPlan,
-    cup: Int,
-    rating: CupRating?,
-    onNotes: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val coffee = plan.coffees.getOrNull(cup)
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 6.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-            ) {
-                Text(
-                    if (plan.blind) "Notes, cup ${cup + 1}"
-                    else "Notes, ${coffee?.displayName ?: "cup ${cup + 1}"}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = rating?.notes ?: "",
-                    onValueChange = onNotes,
-                    placeholder = { Text("Aroma, impressions\u2026") },
-                    supportingText = { Text("${(rating?.notes ?: "").length}/500") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    Button(onClick = onDismiss) {
-                        Text("Done")
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** One cup's row inside an expanded category: swatch, name, score summary,
- *  notes icon, and a full-width 1–10 score picker bar directly underneath. */
+ *  full-width 1–10 score picker bar, and per-attribute quality chips. */
 @Composable
 private fun CategoryCupPicker(
     name: String,
-    fieldLabel: String,
+    field: RatingField,
     value: Int?,
+    descriptors: List<String>,
     onValueChange: (Int?) -> Unit,
-    onNotes: () -> Unit,
+    onEditDescriptors: (() -> Unit)?,
     swatch: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -730,15 +761,24 @@ private fun CategoryCupPicker(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            IconButton(onClick = onNotes) {
-                Icon(Icons.Default.Edit, contentDescription = "Notes, $name")
-            }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         ScorePickerBar(
             value = value,
             onValueChange = onValueChange,
-            labelForAccessibility = "$fieldLabel for $name",
+            labelForAccessibility = "${field.label} for $name",
         )
+        if (onEditDescriptors != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            DescriptorChipRow(
+                selectedIds = descriptors,
+                actionLabel = if (descriptors.isEmpty()) {
+                    if (SensoryLexicon.usesFlavorWheel(field)) "Flavour wheel" else "Quality"
+                } else {
+                    "Edit"
+                },
+                onActionClick = onEditDescriptors,
+            )
+        }
     }
 }

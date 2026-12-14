@@ -33,8 +33,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  *    the row blind, not withheld data.
  *  - "ratings" (phase 4): one rater's own scores, guest → host, so the host
  *    can merge them. Carries the preparation-only Dry Aroma score, brewed
- *    attributes, the strictly manual Overall and, unless the rater opted out,
- *    notes. Injected coffee identity fields are ignored; coffee identities
+ *    attributes, the strictly manual Overall, and structured quality
+ *    descriptors. Injected coffee identity fields are ignored; coffee identities
  *    arrive in setup payloads and optional position mappings in group_results.
  *  - "group_results" (phase 4): every rater's entries, host → guests, plus
  *    an optional blind reveal mapping (position → identity) that backfills a
@@ -45,7 +45,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * the same encode/decode path serves both.
  *
  * Everything is untrusted: strict version/kind checks, bounded sizes, cup
- * size/count ranges, per-coffee / rater / notes caps, score ranges, a
+ * size/count ranges, per-coffee / rater / descriptor caps, score ranges, a
  * decompression-bomb cap, and a ~2 KB practical QR guard for the generated
  * link (fall back to share-as-text / copy-link when over). Validation never
  * auto-applies anything: the caller always shows a confirm preview first.
@@ -81,7 +81,6 @@ object ShareCodec {
     private const val HOST_MAX = 40
     private const val RATER_ID_MAX = 64
     private const val RATER_NAME_MAX = 40
-    private const val NOTES_MAX = 500
     private const val MIN_CUP_SIZE = CuppingDraft.MIN_CUP_SIZE   // 100
     private const val MAX_CUP_SIZE = CuppingDraft.MAX_CUP_SIZE   // 400
     private const val MIN_CUPS = CuppingDraft.MIN_CUPS           // 1
@@ -130,17 +129,15 @@ object ShareCodec {
     )
 
     /**
-     * One rater's scores as received (kind "ratings"). [ratings] carry the
-     * rater's own [CupRating.raterId] / [CupRating.rater] stamped on every
-     * entry; notes are present only when the rater chose to share them.
+     * One rater's scores and quality descriptors as received (kind "ratings").
+     * [ratings] carry the rater's own [CupRating.raterId] / [CupRating.rater]
+     * stamped on every entry.
      */
     data class SharedRatings(
         /** Host session id the ratings belong to (`session.id` or `sessionRef`). */
         val hostSessionId: String,
         val raterId: String,
         val raterName: String,
-        /** Mirrors the sender's per-person toggle; false means no notes were sent. */
-        val notesShared: Boolean,
         val ratings: List<CupRating>,
     )
 
@@ -225,7 +222,6 @@ object ShareCodec {
         session: SavedSession,
         raterId: String,
         raterName: String,
-        notesShared: Boolean,
     ): ShareEncode {
         val json = buildJsonObject {
             put("v", JsonPrimitive(VERSION))
@@ -238,11 +234,10 @@ object ShareCodec {
                     put("name", raterName.take(RATER_NAME_MAX))
                 },
             )
-            put("notesShared", JsonPrimitive(notesShared))
             val rs = session.ratings
                 .filter { it.raterId == raterId }
                 .sortedBy { it.cup }
-                .map { rating -> encodeRatingEntry(rating, includeNotes = notesShared) }
+                .map { rating -> encodeRatingEntry(rating) }
             put("rs", JsonArray(rs))
         }
         return finalize(json)
@@ -252,10 +247,9 @@ object ShareCodec {
      * Encodes the merged session as a "group_results" payload: every rater's
      * entries (the host's own included). When the session is a revealed blind
      * one, the position-ordered identities ride along so each guest can
-     * backfill its copy and stamp its reveal. [includeNotes] is dropped to a
-     * "scores only" fallback when the full payload would overflow the QR guard.
+     * backfill its copy and stamp its reveal.
      */
-    fun encodeGroupResults(session: SavedSession, includeNotes: Boolean = true): ShareEncode {
+    fun encodeGroupResults(session: SavedSession): ShareEncode {
         val json = buildJsonObject {
             put("v", JsonPrimitive(VERSION))
             put("kind", KIND_GROUP_RESULTS)
@@ -264,7 +258,7 @@ object ShareCodec {
             val raters = byRater.map { (raterId, entries) ->
                 val raterName = entries.firstOrNull { it.rater.isNotBlank() }?.rater.orEmpty()
                 val rs = entries.sortedBy { it.cup }
-                    .map { rating -> encodeRatingEntry(rating, includeNotes = includeNotes) }
+                    .map { rating -> encodeRatingEntry(rating) }
                 buildJsonObject {
                     put("id", raterId.take(RATER_ID_MAX))
                     put("rn", raterName.take(RATER_NAME_MAX))
@@ -290,8 +284,8 @@ object ShareCodec {
         put("c", JsonPrimitive(coffee.colorArgb))
     }
 
-    /** One cup's score entry, shared by "ratings" and "group_results". */
-    private fun encodeRatingEntry(rating: CupRating, includeNotes: Boolean): JsonObject =
+    /** One cup's score & descriptor entry, shared by "ratings" and "group_results". */
+    private fun encodeRatingEntry(rating: CupRating): JsonObject =
         buildJsonObject {
             put("c", JsonPrimitive(rating.cup))
             rating.dryAroma?.let { put("da", JsonPrimitive(it)) }
@@ -302,10 +296,26 @@ object ShareCodec {
             rating.mouthfeel?.let { put("m", JsonPrimitive(it)) }
             rating.aftertaste?.let { put("at", JsonPrimitive(it)) }
             rating.overall?.let { put("o", JsonPrimitive(it)) }
-            if (includeNotes && rating.notes.isNotBlank()) {
-                put("n", rating.notes.take(NOTES_MAX))
+            encodeDescriptors(rating.descriptors)?.let { put("q", it) }
+        }
+
+    private fun encodeDescriptors(descriptors: Map<RatingField, List<String>>): JsonObject? {
+        if (descriptors.isEmpty()) return null
+        val obj = buildJsonObject {
+            for (field in RatingField.entries) {
+                val key = field.descriptorWireKey ?: continue
+                val ids = descriptors[field]
+                    ?.filter { SensoryLexicon.isValidFor(field, it) }
+                    ?.distinct()
+                    ?.take(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD)
+                    .orEmpty()
+                if (ids.isNotEmpty()) {
+                    put(key, JsonArray(ids.map(::JsonPrimitive)))
+                }
             }
         }
+        return obj.takeIf { it.isNotEmpty() }
+    }
 
     private fun finalize(json: JsonObject): ShareEncode {
         val code = compressAndEncode(json.toString())
@@ -475,20 +485,15 @@ object ShareCodec {
             throw ShareException(ShareError.INVALID_DATA)
         }
         val raterName = rater.optString("name").trim().take(RATER_NAME_MAX)
-        val notesShared = json.optBoolean("notesShared", true)
-        // A rater who opted out must never leak notes even if a stray field
-        // slipped in: force notes off when notesShared is false.
         val entries = decodeRatingEntries(
             rs = json.optArray("rs"),
             raterId = raterId,
             raterName = raterName,
-            forceNoNotes = !notesShared,
         )
         return SharedRatings(
             hostSessionId = sid,
             raterId = raterId,
             raterName = raterName,
-            notesShared = notesShared,
             ratings = entries,
         )
     }
@@ -534,16 +539,16 @@ object ShareCodec {
     }
 
     /**
-     * Decodes one rater's score entries. Tolerant granularity: a malformed
-     * entry (bad cup index) is skipped, not the whole payload; a present score
-     * outside 1–10 is dropped to null; notes are capped and, when
-     * [forceNoNotes], stripped. The rater identity is stamped on every entry.
+     * Decodes one rater's score & descriptor entries. Tolerant granularity: a
+     * malformed entry (bad cup index) is skipped, not the whole payload; a
+     * present score outside 1–10 is dropped to null; unknown/invalid descriptor
+     * IDs are dropped and per-field lists are capped at [SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD].
+     * The rater identity is stamped on every entry.
      */
     private fun decodeRatingEntries(
         rs: JsonArray?,
         raterId: String,
         raterName: String,
-        forceNoNotes: Boolean = false,
     ): List<CupRating> {
         if (rs == null) return emptyList()
         val out = ArrayList<CupRating>(rs.size)
@@ -564,11 +569,27 @@ object ShareCodec {
                     mouthfeel = entry.optScoreOrNull("m"),
                     aftertaste = entry.optScoreOrNull("at"),
                     overall = entry.optScoreOrNull("o"),
-                    notes = if (forceNoNotes) "" else entry.optString("n").take(NOTES_MAX),
+                    descriptors = decodeDescriptors(entry.optObject("q")),
                 ),
             )
         }
         return out
+    }
+
+    private fun decodeDescriptors(obj: JsonObject?): Map<RatingField, List<String>> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<RatingField, List<String>>()
+        for ((key, value) in obj) {
+            val field = ratingFieldFromWireKey(key) ?: continue
+            val array = value as? JsonArray ?: continue
+            val ids = array.mapNotNull { elem ->
+                val prim = elem as? JsonPrimitive ?: return@mapNotNull null
+                if (!prim.isString) return@mapNotNull null
+                prim.content.takeIf { SensoryLexicon.isValidFor(field, it) }
+            }.distinct().take(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD)
+            if (ids.isNotEmpty()) result[field] = ids
+        }
+        return result
     }
 
     /** A present score in 1–10, or null when absent / out of range / non-numeric. */

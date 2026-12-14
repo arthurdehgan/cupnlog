@@ -122,8 +122,24 @@ internal object HistoryCodec {
             mouthfeel = rating.optScore("mouthfeel"),
             aftertaste = rating.optScore("aftertaste"),
             overall = rating.optScore("overall"),
-            notes = rating.optString("notes", ""),
+            descriptors = decodeDescriptors(rating.optObject("descriptors")),
         )
+    }
+
+    private fun decodeDescriptors(obj: JsonObject?): Map<RatingField, List<String>> {
+        if (obj == null) return emptyMap()
+        val result = LinkedHashMap<RatingField, List<String>>()
+        for ((key, value) in obj) {
+            val field = ratingFieldFromWireKey(key) ?: continue
+            val array = value as? JsonArray ?: continue
+            val ids = array.mapNotNull { elem ->
+                val prim = elem as? JsonPrimitive ?: return@mapNotNull null
+                if (!prim.isString) return@mapNotNull null
+                prim.content.takeIf { SensoryLexicon.isValidFor(field, it) }
+            }.distinct().take(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD)
+            if (ids.isNotEmpty()) result[field] = ids
+        }
+        return result
     }
 
     /** In the history store explicit scores are optional; absent stays absent. */
@@ -178,10 +194,28 @@ internal object HistoryCodec {
                 rating.mouthfeel?.let { put("mouthfeel", JsonPrimitive(it)) }
                 rating.aftertaste?.let { put("aftertaste", JsonPrimitive(it)) }
                 rating.overall?.let { put("overall", JsonPrimitive(it)) }
-                if (rating.notes.isNotBlank()) put("notes", rating.notes)
+                encodeDescriptors(rating.descriptors)?.let { put("descriptors", it) }
             }
         },
     )
+
+    private fun encodeDescriptors(descriptors: Map<RatingField, List<String>>): JsonObject? {
+        if (descriptors.isEmpty()) return null
+        val encoded = buildJsonObject {
+            for (field in RatingField.entries) {
+                val key = field.descriptorWireKey ?: continue
+                val ids = descriptors[field]
+                    ?.filter { SensoryLexicon.isValidFor(field, it) }
+                    ?.distinct()
+                    ?.take(SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD)
+                    .orEmpty()
+                if (ids.isNotEmpty()) {
+                    put(key, JsonArray(ids.map(::JsonPrimitive)))
+                }
+            }
+        }
+        return encoded.takeIf { it.isNotEmpty() }
+    }
 
     // org.json-style tolerant accessors over JsonObject.
 
@@ -198,6 +232,8 @@ internal object HistoryCodec {
         (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
 
     private fun JsonObject.optArray(key: String): JsonArray? = this[key] as? JsonArray
+
+    private fun JsonObject.optObject(key: String): JsonObject? = this[key] as? JsonObject
 
     private const val MAX_STORED_SESSIONS = 200
 }
