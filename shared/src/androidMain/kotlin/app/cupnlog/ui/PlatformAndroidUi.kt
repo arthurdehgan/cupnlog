@@ -90,7 +90,7 @@ private class AndroidStepEffects(context: Context) : StepEffects {
     private val vibrator: Vibrator? = appContext.stepVibrator()
 
     override fun playChime() {
-        if (chimeId != 0) soundPool.play(chimeId, 0.55f, 0.55f, 1, 0, 1f)
+        if (chimeId != 0) soundPool.play(chimeId, 0.85f, 0.85f, 1, 0, 1f)
     }
 
     override fun vibrate() {
