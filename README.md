@@ -11,26 +11,30 @@ A free, open-source coffee cupping app (Android today, built on a shared Compose
   per 150 ml.
 - Give coffees names, labels, and colors, or make the session blind. Setups
   can be saved for later; completed sessions appear in History.
-- Before the timer starts, optionally shuffle blind cups and rate each cup's
-  dry-ground aroma intensity. Dry Aroma is a separate 1–10 score from the
-  brewed aroma.
+- Before the timer starts, optionally shuffle blind cups and expand **Dry aroma**
+  to rate each cup's dry-ground aroma intensity (1–10) and pick Coffee Taster's
+  Flavour Wheel descriptors. Dry Aroma is separate from the brewed aroma score.
 - Follow the guided timeline for pouring, breaking the crust, cleaning the
   cups, and tasting. The timer starts at 0:00 when water first hits the
   grounds. Chimes and vibration can be configured in Settings.
 
 ### Rate and share
 
-- Rate each cup's aroma, flavor, acidity, sweetness, mouthfeel, and aftertaste
-  from 1–10 (by cup or by category). Overall is a separate manual score;
-  tasting notes are optional.
+- Rate each cup's aroma, flavor, mouthfeel, aftertaste, acidity, and sweetness
+  from 1–10 (by cup or by category) and tag optional SCA/WCR quality
+  descriptors — including a searchable 3-tier Coffee Taster's Flavour Wheel for
+  dry aroma, brewed aroma, and flavor, plus structured quality chips for
+  mouthfeel, aftertaste, acidity, and sweetness. Overall is a separate manual
+  score.
 - In a blind session, coffees stay identified by cup position until the
   reveal. For group cuppings, share a setup by QR code or app link, collect
-  participants' ratings over Nearby Connections (Android) or QR/text code,
-  then share the merged group results. Imports and merges require confirmation.
-- Browse planned setups and completed sessions in History. Review ratings and
-  notes or remove sessions you no longer need. Settings shows the installed
-  version and build number and controls chime, vibration, your display name,
-  and note-sharing.
+  participants' ratings and quality descriptors over Nearby Connections
+  (Android) or QR/text code, then share the merged group results. Imports and
+  merges require confirmation.
+- Browse planned setups and completed sessions in History. Review individual
+  ratings, quality descriptors, and group consensus tags (`×N`), or remove
+  sessions you no longer need. Settings shows the installed version and build
+  number and controls chime, vibration, and your display name.
 
 ## The cupping timeline used (0:00 = first water hits the grounds)
 

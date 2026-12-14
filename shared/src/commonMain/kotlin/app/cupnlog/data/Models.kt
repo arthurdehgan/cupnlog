@@ -6,7 +6,7 @@ data class CoffeeEntry(
     /** Short label under the cup (a number or short text, e.g. "3" or "ESP1"); blank = none. */
     val label: String = "",
     /** ARGB colour as a Long, e.g. 0xFFE53935L. */
-    val colorArgb: Long = FALLBACK_COLOR.toLong(),
+    val colorArgb: Long = FALLBACK_COLOR,
 ) {
     val displayName: String
         get() = if (name.isBlank()) FALLBACK_NAME else name

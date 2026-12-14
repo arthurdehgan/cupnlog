@@ -6,10 +6,10 @@
 - CI (`.github/workflows/build.yml`) installs JDK 17 (Temurin) + Android SDK (`platforms;android-37.0`) + Gradle 9.6.0, then runs:
   - `gradle :app:assembleDebug --stacktrace`
   - `gradle :shared:testAndroidHostTest --stacktrace`
-- Unit tests (`kotlin.test`, `shared/src/commonTest/kotlin/app/cupnlog/`, 97 tests total): `CuppingMathTest`,
+- Unit tests (`kotlin.test`, `shared/src/commonTest/kotlin/app/cupnlog/`, 112 tests total): `CuppingMathTest`,
   `CupColorsTest`, `HistoryCodecTest`, `BlindRedactionTest`, `PlanConversionTest`,
-  `CupMatchTest`, `CupRatingTest`, `ShareCodecTest`, `RatingAverageTest`,
-  `RatingMergeTest`. A single class can be selected with
+  `CupMatchTest`, `CupRatingTest`, `SensoryLexiconTest`, `ShareCodecTest`,
+  `RatingAverageTest`, `RatingMergeTest`. A single class can be selected with
   `./gradlew :shared:testAndroidHostTest --tests "app.cupnlog.CuppingMathTest"`.
   iOS compilation checks: `./gradlew :shared:compileKotlinIosArm64 :shared:compileKotlinIosSimulatorArm64` (klib only — framework linking and `:shared:iosSimulatorArm64Test` need macOS + Xcode).
 - **Device testing is the user's, not the agent's (2026-12-12):** never drive the
