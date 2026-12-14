@@ -20,11 +20,11 @@ A free, open-source coffee cupping app (Android today, built on a shared Compose
 
 ### Rate and share
 
-- Rate each cup's aroma, flavor, mouthfeel, aftertaste, acidity, and sweetness
+- Rate each cup's aroma, flavor, body, aftertaste, acidity, and sweetness
   from 1–10 (by cup or by category) and tag optional SCA/WCR quality
   descriptors — including a searchable 3-tier Coffee Taster's Flavour Wheel for
   dry aroma, brewed aroma, and flavor, plus structured quality chips for
-  mouthfeel, aftertaste, acidity, and sweetness. Overall is a separate manual
+  body, aftertaste, acidity, and sweetness. Overall is a separate manual
   score.
 - In a blind session, coffees stay identified by cup position until the
   reveal. For group cuppings, share a setup by QR code or app link, collect

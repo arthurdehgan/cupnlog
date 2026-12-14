@@ -118,9 +118,9 @@ object CuppingTimeline {
         GuestTastingStage(
             title = "First cupping round",
             tempHint = "~70 \u00b0C \u00b7 hot",
-            focusLabel = "Focus on Flavor, Mouthfeel & Aftertaste",
+            focusLabel = "Focus on Flavor, Body & Aftertaste",
             instruction = "Slurp across the row while the cups are hot. Focus on Flavor first, " +
-                "then move on to Mouthfeel and Aftertaste. You can revisit Flavor as the cups cool down.",
+                "then move on to Body and Aftertaste. You can revisit Flavor as the cups cool down.",
             suggestedFields = listOf(
                 RatingField.FLAVOR,
                 RatingField.MOUTHFEEL,

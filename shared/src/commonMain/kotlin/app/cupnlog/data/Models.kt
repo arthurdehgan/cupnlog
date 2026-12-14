@@ -131,7 +131,7 @@ enum class RatingField(val label: String) {
     DRY_AROMA("Dry aroma"),
     AROMA("Aroma"),
     FLAVOR("Flavor"),
-    MOUTHFEEL("Mouthfeel"),
+    MOUTHFEEL("Body"),
     AFTERTASTE("Aftertaste"),
     ACIDITY("Acidity"),
     SWEETNESS("Sweetness"),

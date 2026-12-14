@@ -118,7 +118,7 @@ fun SettingsScreen(vm: CuppingViewModel) {
                 ) {
                     SettingRow(
                         title = "Detailed SCA wording",
-                        subtitle = "Enable detailed SCA wording for quality and flavours (acid types, mouthfeel textures).",
+                        subtitle = "Enable detailed SCA wording for quality and flavours (acid types, body textures).",
                         checked = scaQualityTerms,
                         onChecked = { vm.setScaQualityTerms(it) },
                     )
