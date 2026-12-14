@@ -2,11 +2,9 @@
 
 package app.cupnlog.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,13 +16,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.cupnlog.ui.components.CupnlogAppIconMark
 import platform.AVFAudio.AVAudioPlayer
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryAmbient
@@ -128,64 +123,7 @@ actual fun rememberShareActions(): ShareActions = IosShareActions
 
 @Composable
 actual fun PlatformAppIcon(modifier: Modifier) {
-    // Matches Android's adaptive launcher icon (ic_launcher_foreground.xml on #5D4037).
-    val iconBackground = Color(0xFF5D4037)
-    val iconForeground = Color(0xFFF5EBDD)
-    Surface(
-        shape = RoundedCornerShape(22),
-        color = iconBackground,
-        modifier = modifier,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            // Map the 24x24 artwork box inside the 72x72 adaptive safe-zone crop.
-            fun x(u: Float) = ((u + 4f) / 32f) * size.width
-            fun y(v: Float) = ((v + 4f) / 32f) * size.height
-            val scale = minOf(size.width, size.height) / 32f
-
-            // Left steam wave: M9.5,3.2 Q8.3,4.4 9.5,5.6 Q10.7,6.9 9.5,8.2
-            val wave1 = Path().apply {
-                moveTo(x(9.5f), y(3.2f))
-                quadraticTo(x(8.3f), y(4.4f), x(9.5f), y(5.6f))
-                quadraticTo(x(10.7f), y(6.9f), x(9.5f), y(8.2f))
-            }
-            drawPath(
-                wave1,
-                color = iconForeground,
-                style = Stroke(width = 1.4f * scale, cap = StrokeCap.Round),
-            )
-
-            // Right steam wave: M14.5,3.2 Q13.3,4.4 14.5,5.6 Q15.7,6.9 14.5,8.2
-            val wave2 = Path().apply {
-                moveTo(x(14.5f), y(3.2f))
-                quadraticTo(x(13.3f), y(4.4f), x(14.5f), y(5.6f))
-                quadraticTo(x(15.7f), y(6.9f), x(14.5f), y(8.2f))
-            }
-            drawPath(
-                wave2,
-                color = iconForeground,
-                style = Stroke(width = 1.4f * scale, cap = StrokeCap.Round),
-            )
-
-            // Rim: M4.6,10.4 L19.4,10.4
-            drawLine(
-                color = iconForeground,
-                start = Offset(x(4.6f), y(10.4f)),
-                end = Offset(x(19.4f), y(10.4f)),
-                strokeWidth = 1.6f * scale,
-                cap = StrokeCap.Round,
-            )
-
-            // Cupping bowl: M5,11.6 L19,11.6 C19,16.3 15.9,20.2 12,20.2 C8.1,20.2 5,16.3 5,11.6 Z
-            val bowl = Path().apply {
-                moveTo(x(5f), y(11.6f))
-                lineTo(x(19f), y(11.6f))
-                cubicTo(x(19f), y(16.3f), x(15.9f), y(20.2f), x(12f), y(20.2f))
-                cubicTo(x(8.1f), y(20.2f), x(5f), y(16.3f), x(5f), y(11.6f))
-                close()
-            }
-            drawPath(bowl, color = iconForeground)
-        }
-    }
+    CupnlogAppIconMark(modifier = modifier)
 }
 
 @Composable

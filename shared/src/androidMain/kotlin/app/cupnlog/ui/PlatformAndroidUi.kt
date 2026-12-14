@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.cupnlog.shared.R
+import app.cupnlog.ui.components.CupnlogAppIconMark
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -191,21 +191,7 @@ actual fun rememberShareActions(): ShareActions {
 
 @Composable
 actual fun PlatformAppIcon(modifier: Modifier) {
-    // The launcher icon is an adaptive icon (not a plain drawable) living in the
-    // :app module's resources, so look it up by name and show it through a
-    // classic ImageView: painterResource() would crash on the adaptive icon.
-    val context = LocalContext.current
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            ImageView(ctx).apply {
-                val resId = ctx.resources.getIdentifier(
-                    "ic_launcher", "mipmap", ctx.packageName,
-                )
-                if (resId != 0) setImageResource(resId)
-            }
-        },
-    )
+    CupnlogAppIconMark(modifier = modifier)
 }
 
 @Composable

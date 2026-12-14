@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import app.cupnlog.data.ThemeMode
 
 // Coffee-inspired brand palette (kept even on dynamic-colour devices for identity).
 internal val LightScheme = lightColorScheme(
@@ -58,6 +59,14 @@ internal val DarkScheme = darkColorScheme(
 /** Platform colour scheme: Android may follow wallpaper dynamics; iOS uses the brand schemes. */
 @Composable
 expect fun platformColorScheme(darkTheme: Boolean, dynamicColor: Boolean): ColorScheme
+
+/** Resolves [ThemeMode] into a concrete dark-theme flag against the system setting. */
+@Composable
+fun resolveDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
 
 @Composable
 fun CupnlogTheme(

@@ -23,6 +23,7 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
     private val soundKey = booleanPreferencesKey("sound_on_next_step")
     private val vibrateKey = booleanPreferencesKey("vibrate_on_next_step")
     private val scaQualityTermsKey = booleanPreferencesKey("sca_quality_terms")
+    private val themeModeKey = stringPreferencesKey("theme_mode")
     private val myIdKey = stringPreferencesKey("my_id")
     private val myNameKey = stringPreferencesKey("my_name")
 
@@ -41,6 +42,10 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
     override val scaQualityTerms: Flow<Boolean> =
         store.data.map { prefs -> prefs[scaQualityTermsKey] ?: false }
 
+    /** App appearance preference (system by default). */
+    override val themeMode: Flow<ThemeMode> =
+        store.data.map { prefs -> ThemeMode.fromWireValue(prefs[themeModeKey]) }
+
     /** This device's stable participant id, empty until first generated. */
     override val myId: Flow<String> = store.data.map { prefs -> prefs[myIdKey].orEmpty() }
 
@@ -57,6 +62,10 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
 
     override suspend fun setScaQualityTerms(enabled: Boolean) {
         store.edit { prefs -> prefs[scaQualityTermsKey] = enabled }
+    }
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        store.edit { prefs -> prefs[themeModeKey] = mode.wireValue }
     }
 
     /** Stable participant id, generated (random UUID) on first use. */

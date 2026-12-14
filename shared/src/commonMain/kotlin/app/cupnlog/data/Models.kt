@@ -88,6 +88,19 @@ enum class SessionStatus { PLANNED, DONE }
 /** Whether the session is the user's own, or a joined copy of someone else's. */
 enum class SessionOrigin { OWN, JOINED }
 
+/** App appearance preference persisted in the local store. */
+enum class ThemeMode(val wireValue: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark"),
+    ;
+
+    companion object {
+        fun fromWireValue(value: String?): ThemeMode =
+            entries.firstOrNull { it.wireValue == value } ?: SYSTEM
+    }
+}
+
 /**
  * One rater's scores and quality descriptors for one cup. Dry aroma is captured
  * before the timer; brewed attributes are informational only; [overall] is

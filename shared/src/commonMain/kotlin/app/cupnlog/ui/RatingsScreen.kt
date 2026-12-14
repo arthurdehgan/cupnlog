@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -183,6 +184,10 @@ fun RatingsScreen(vm: CuppingViewModel) {
             // Rating entry mode. The choice is session-scoped VM state, so
             // it survives leaving and re-entering this screen; both modes
             // edit the same view-model ratings.
+            val modeChipColors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = ratingMode == RatingMode.BY_CATEGORY,
@@ -191,12 +196,14 @@ fun RatingsScreen(vm: CuppingViewModel) {
                         expandedField = null
                     },
                     label = { Text(RatingMode.BY_CATEGORY.label) },
+                    colors = modeChipColors,
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
                     selected = ratingMode == RatingMode.BY_CUP,
                     onClick = { vm.setRatingMode(RatingMode.BY_CUP) },
                     label = { Text(RatingMode.BY_CUP.label) },
+                    colors = modeChipColors,
                     modifier = Modifier.weight(1f),
                 )
             }

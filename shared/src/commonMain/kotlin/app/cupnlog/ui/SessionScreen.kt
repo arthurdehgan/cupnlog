@@ -1,7 +1,6 @@
 package app.cupnlog.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +30,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -83,9 +80,9 @@ import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.DescriptorChipRow
 import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
+import app.cupnlog.ui.components.SavedSetupCard
 import app.cupnlog.ui.components.ScorePickerBar
 import app.cupnlog.ui.components.SwatchCircle
-import app.cupnlog.ui.components.displaySessionName
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -357,27 +354,52 @@ private fun ReadyToStartContent(
     showSetupPicker: Boolean,
 ) {
     if (showSetupPicker && plannedSetups.isNotEmpty()) {
-        Text(
-            "Saved setups",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        LazyRow(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(plannedSetups.size, key = { plannedSetups[it].id }) { index ->
-                SavedSetupPickerChip(
-                    session = plannedSetups[index],
-                    selected = plannedSetups[index].id == selectedSetupId,
-                    onSelect = {
-                        val id = plannedSetups[index].id
-                        if (id == selectedSetupId) {
+            Text(
+                "Saved setups",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (selectedSetupId != null) {
+                Text(
+                    "Tap to load \u00b7 tap again to clear",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            plannedSetups.forEach { setup ->
+                val isSelected = setup.id == selectedSetupId
+                SavedSetupCard(
+                    session = setup,
+                    selected = isSelected,
+                    onClick = {
+                        if (isSelected) {
                             vm.clearSelectedSetupForLive()
                         } else {
-                            vm.selectPlannedSetupForLive(id)
+                            vm.selectPlannedSetupForLive(setup.id)
                         }
+                    },
+                    trailing = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
+                    } else {
+                        null
                     },
                 )
             }
@@ -707,65 +729,6 @@ private fun DryAromaPreparationRow(
             actionLabel = if (descriptors.isEmpty()) "Flavour wheel" else "Edit",
             onActionClick = onOpenWheel,
         )
-    }
-}
-
-/** One saved setup on the pre-start "Cupping" screen: tap loads it into the
- *  session that is about to start (its planned row converts to done on Done).
- *  Blind, un-revealed rows show a crossed-eye icon after the subtitle; names,
- *  labels and colours are never rendered here. */
-@Composable
-private fun SavedSetupPickerChip(
-    session: SavedSession,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    val blind = session.blind && session.revealedAtMs == null
-    val label = if (session.plan.sessionName.isNotBlank()) {
-        // The session name never leaks cup identity, so blind setups show it too.
-        displaySessionName(session.plan.sessionName)
-    } else {
-        "Unnamed setup"
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 2.dp,
-        border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
-        modifier = Modifier.clickable(onClick = onSelect),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${session.plan.cupSizeMl} ml per cup",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                if (blind) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        Icons.Filled.VisibilityOff,
-                        contentDescription = "Blind setup",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
     }
 }
 

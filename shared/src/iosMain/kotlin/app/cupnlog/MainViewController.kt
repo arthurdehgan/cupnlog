@@ -1,5 +1,7 @@
 package app.cupnlog
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeUIViewController
@@ -7,6 +9,7 @@ import app.cupnlog.data.IosCuppingRepository
 import app.cupnlog.ui.CuppingApp
 import app.cupnlog.ui.CuppingViewModel
 import app.cupnlog.ui.theme.CupnlogTheme
+import app.cupnlog.ui.theme.resolveDarkTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.UIKit.UIViewController
 
@@ -22,7 +25,9 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
     val vm = remember {
         CuppingViewModel(IosCuppingRepository(), MutableStateFlow(null))
     }
-    CupnlogTheme {
+    val themeMode by vm.themeMode.collectAsState()
+    val darkTheme = resolveDarkTheme(themeMode)
+    CupnlogTheme(darkTheme = darkTheme) {
         CuppingApp(vm)
     }
 }

@@ -817,6 +817,11 @@ private fun QualityOptionFlow(
     atCap: Boolean,
     onToggle: (String) -> Unit,
 ) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+    )
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -828,6 +833,7 @@ private fun QualityOptionFlow(
                 selected = selected,
                 onClick = { onToggle(option.id) },
                 enabled = selected || !atCap,
+                colors = chipColors,
                 label = { Text(option.label) },
                 leadingIcon = if (selected) {
                     {

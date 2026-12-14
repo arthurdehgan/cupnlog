@@ -22,6 +22,9 @@ interface CuppingRepository {
     /** Whether detailed SCA quality wording is shown in pickers (off by default). */
     val scaQualityTerms: Flow<Boolean>
 
+    /** App appearance preference (system by default). */
+    val themeMode: Flow<ThemeMode>
+
     /** This device's stable participant id, empty until first generated. */
     val myId: Flow<String>
 
@@ -33,6 +36,8 @@ interface CuppingRepository {
     suspend fun setVibrateOn(enabled: Boolean)
 
     suspend fun setScaQualityTerms(enabled: Boolean)
+
+    suspend fun setThemeMode(mode: ThemeMode)
 
     /** Stable participant id, generated (random UUID) on first use. */
     suspend fun getOrCreateMyId(): String

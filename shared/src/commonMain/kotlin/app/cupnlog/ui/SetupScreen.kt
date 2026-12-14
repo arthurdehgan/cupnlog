@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -152,6 +153,10 @@ fun SetupScreen(vm: CuppingViewModel) {
                         incrementEnabled = draft.cupSizeMl < CuppingDraft.MAX_CUP_SIZE,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
+                    val sizeChipColors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -160,6 +165,7 @@ fun SetupScreen(vm: CuppingViewModel) {
                             FilterChip(
                                 selected = draft.cupSizeMl == size,
                                 onClick = { vm.setCupSize(size) },
+                                colors = sizeChipColors,
                                 label = {
                                     Text(
                                         "$size ml",

@@ -16,6 +16,7 @@ import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.ShareCodec
+import app.cupnlog.data.ThemeMode
 import app.cupnlog.data.isRated
 import app.cupnlog.data.reveal
 import app.cupnlog.data.matchAndReveal
@@ -284,6 +285,13 @@ class CuppingViewModel(
         initialValue = false,
     )
 
+    /** App appearance theme mode (stored, system by default). */
+    val themeMode: StateFlow<ThemeMode> = repository.themeMode.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ThemeMode.SYSTEM,
+    )
+
     /** This device's stable participant id (empty until first generated). */
     val myId: StateFlow<String> = repository.myId.stateIn(
         scope = viewModelScope,
@@ -315,6 +323,10 @@ class CuppingViewModel(
 
     fun setScaQualityTerms(enabled: Boolean) {
         viewModelScope.launch { repository.setScaQualityTerms(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { repository.setThemeMode(mode) }
     }
 
     /**
