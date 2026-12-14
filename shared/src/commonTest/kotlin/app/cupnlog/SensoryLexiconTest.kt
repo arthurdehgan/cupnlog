@@ -54,7 +54,13 @@ class SensoryLexiconTest {
             assertEquals(family.colorArgb, familyInfo.colorArgb)
             assertEquals(family.id, familyInfo.familyId)
 
+            assertTrue(family.emoji.isNotBlank(), "Blank emoji for ${family.id}")
             for (sub in family.subcategories) {
+                assertTrue(sub.emoji.isNotBlank(), "Blank emoji for ${sub.id}")
+                assertTrue(
+                    sub.notes.size != 1,
+                    "Subcategory ${sub.id} has only 1 child; collapse it to its parent",
+                )
                 val subInfo = assertNotNull(SensoryLexicon.descriptorById(sub.id))
                 assertEquals(DescriptorVocabulary.FLAVOR_WHEEL, subInfo.vocabulary)
                 assertEquals(family.colorArgb, subInfo.colorArgb)
@@ -130,13 +136,14 @@ class SensoryLexiconTest {
 
         // Tier 1 family
         val fruity = SensoryLexicon.searchFlavorWheel("FRUITY")
-        assertTrue(fruity.any { it.id == "fw_fruity" && it.tier == 1 })
+        assertTrue(fruity.any { it.id == "fw_fruity" && it.tier == 1 && !it.emoji.isNullOrBlank() })
 
         // Tier 2 subcategory (leaf subcategory without children)
         val tea = SensoryLexicon.searchFlavorWheel("black tea")
         assertEquals(listOf("fw_black_tea"), tea.map { it.id })
         assertEquals(2, tea.single().tier)
         assertEquals("Floral", tea.single().familyLabel)
+        assertNotNull(tea.single().emoji)
 
         // Tier 3 leaf note
         val blue = SensoryLexicon.searchFlavorWheel("blue")
@@ -144,6 +151,7 @@ class SensoryLexiconTest {
         assertEquals(3, blue.single().tier)
         assertEquals("Fruity", blue.single().familyLabel)
         assertEquals("Berry", blue.single().subcategoryLabel)
+        assertNull(blue.single().emoji)
 
         // Prefix matches sort before mid-string matches
         val apple = SensoryLexicon.searchFlavorWheel("apple")

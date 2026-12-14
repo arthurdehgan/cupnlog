@@ -10,6 +10,7 @@ data class FlavorNote(
 data class FlavorSubcategory(
     val id: String,
     val label: String,
+    val emoji: String,
     val notes: List<FlavorNote> = emptyList(),
 )
 
@@ -17,6 +18,7 @@ data class FlavorSubcategory(
 data class FlavorFamily(
     val id: String,
     val label: String,
+    val emoji: String,
     val colorArgb: Long,
     val subcategories: List<FlavorSubcategory>,
 )
@@ -66,6 +68,8 @@ data class DescriptorInfo(
 data class FlavorSearchMatch(
     val id: String,
     val label: String,
+    /** Emoji badge for Tier-1 families and Tier-2 subcategories; null for Tier-3 leaf notes. */
+    val emoji: String? = null,
     val familyId: String,
     val familyLabel: String,
     val subcategoryLabel: String? = null,
@@ -88,11 +92,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_fruity",
             label = "Fruity",
+            emoji = "\uD83C\uDF52",
             colorArgb = 0xFFDA1D23L,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_berry",
                     label = "Berry",
+                    emoji = "\uD83C\uDF53",
                     notes = listOf(
                         FlavorNote("fw_blackberry", "Blackberry"),
                         FlavorNote("fw_raspberry", "Raspberry"),
@@ -103,6 +109,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_dried_fruit",
                     label = "Dried Fruit",
+                    emoji = "\uD83C\uDF47",
                     notes = listOf(
                         FlavorNote("fw_raisin", "Raisin"),
                         FlavorNote("fw_prune", "Prune"),
@@ -113,6 +120,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_citrus",
                     label = "Citrus Fruit",
+                    emoji = "\uD83C\uDF4B",
                     notes = listOf(
                         FlavorNote("fw_grapefruit", "Grapefruit"),
                         FlavorNote("fw_orange", "Orange"),
@@ -123,6 +131,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_other_fruit",
                     label = "Other Fruit",
+                    emoji = "\uD83C\uDF51",
                     notes = listOf(
                         FlavorNote("fw_apple", "Apple"),
                         FlavorNote("fw_pear", "Pear"),
@@ -140,15 +149,18 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_floral",
             label = "Floral",
+            emoji = "\uD83C\uDF38",
             colorArgb = 0xFFE0719CL,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_black_tea",
                     label = "Black Tea",
+                    emoji = "\uD83C\uDF75",
                 ),
                 FlavorSubcategory(
                     id = "fw_floral_notes",
-                    label = "Floral",
+                    label = "Flowers",
+                    emoji = "\uD83D\uDC90",
                     notes = listOf(
                         FlavorNote("fw_jasmine", "Jasmine"),
                         FlavorNote("fw_rose", "Rose"),
@@ -162,11 +174,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_sweet",
             label = "Sweet",
+            emoji = "\uD83C\uDF6F",
             colorArgb = 0xFFE65832L,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_brown_sugar",
                     label = "Brown Sugar",
+                    emoji = "\uD83C\uDF6F",
                     notes = listOf(
                         FlavorNote("fw_caramel", "Caramel"),
                         FlavorNote("fw_honey", "Honey"),
@@ -177,13 +191,12 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_vanilla",
                     label = "Vanilla",
-                    notes = listOf(
-                        FlavorNote("fw_vanillin", "Vanillin"),
-                    ),
+                    emoji = "\uD83C\uDF66",
                 ),
                 FlavorSubcategory(
                     id = "fw_sweet_aromatics",
                     label = "Sweet Aromatics",
+                    emoji = "\uD83C\uDF6C",
                     notes = listOf(
                         FlavorNote("fw_cotton_candy", "Cotton Candy"),
                         FlavorNote("fw_marshmallow", "Marshmallow"),
@@ -194,11 +207,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_nutty_cocoa",
             label = "Nutty / Cocoa",
+            emoji = "\uD83C\uDF6B",
             colorArgb = 0xFFA87B64L,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_nutty",
                     label = "Nutty",
+                    emoji = "\uD83E\uDD5C",
                     notes = listOf(
                         FlavorNote("fw_almond", "Almond"),
                         FlavorNote("fw_hazelnut", "Hazelnut"),
@@ -209,6 +224,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_cocoa",
                     label = "Cocoa",
+                    emoji = "\uD83C\uDF6B",
                     notes = listOf(
                         FlavorNote("fw_milk_choc", "Milk Chocolate"),
                         FlavorNote("fw_dark_choc", "Dark Chocolate"),
@@ -219,11 +235,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_spices",
             label = "Spices",
+            emoji = "\uD83C\uDF36\uFE0F",
             colorArgb = 0xFFAD213EL,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_brown_spice",
                     label = "Brown Spice",
+                    emoji = "\u2728",
                     notes = listOf(
                         FlavorNote("fw_cinnamon", "Cinnamon"),
                         FlavorNote("fw_clove", "Clove"),
@@ -235,6 +253,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_pepper",
                     label = "Pungent / Pepper",
+                    emoji = "\uD83C\uDF36\uFE0F",
                     notes = listOf(
                         FlavorNote("fw_black_pepper", "Black Pepper"),
                         FlavorNote("fw_ginger", "Ginger"),
@@ -245,11 +264,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_roasted",
             label = "Roasted",
+            emoji = "\uD83D\uDD25",
             colorArgb = 0xFFC94930L,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_cereal",
                     label = "Cereal",
+                    emoji = "\uD83C\uDF3E",
                     notes = listOf(
                         FlavorNote("fw_grain", "Grain"),
                         FlavorNote("fw_malt", "Malt"),
@@ -258,6 +279,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_burnt",
                     label = "Burnt",
+                    emoji = "\uD83D\uDD25",
                     notes = listOf(
                         FlavorNote("fw_smoky", "Smoky"),
                         FlavorNote("fw_ashy", "Ashy"),
@@ -268,20 +290,20 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_tobacco",
                     label = "Tobacco",
-                    notes = listOf(
-                        FlavorNote("fw_pipe_tobacco", "Pipe Tobacco"),
-                    ),
+                    emoji = "\uD83C\uDF42",
                 ),
             ),
         ),
         FlavorFamily(
             id = "fw_green",
             label = "Green / Vegetative",
+            emoji = "\uD83C\uDF3F",
             colorArgb = 0xFF187A2FL,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_herbal",
                     label = "Fresh / Herbal",
+                    emoji = "\uD83C\uDF3F",
                     notes = listOf(
                         FlavorNote("fw_herb_like", "Herb-like"),
                         FlavorNote("fw_dark_green", "Dark Green"),
@@ -292,6 +314,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_vegetative",
                     label = "Vegetative",
+                    emoji = "\uD83C\uDF31",
                     notes = listOf(
                         FlavorNote("fw_under_ripe", "Under-ripe"),
                         FlavorNote("fw_peapod", "Peapod"),
@@ -304,11 +327,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_sour_ferm",
             label = "Sour / Fermented",
+            emoji = "\uD83C\uDF77",
             colorArgb = 0xFFEBB40FL,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_fermented",
                     label = "Fermented",
+                    emoji = "\uD83C\uDF77",
                     notes = listOf(
                         FlavorNote("fw_winey", "Winey"),
                         FlavorNote("fw_whiskey", "Whiskey"),
@@ -319,6 +344,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_sour",
                     label = "Sour",
+                    emoji = "\uD83C\uDF4B",
                     notes = listOf(
                         FlavorNote("fw_sour_arom", "Sour Aromatics"),
                         FlavorNote("fw_vinegar", "Vinegar / Acetic"),
@@ -329,11 +355,13 @@ object SensoryLexicon {
         FlavorFamily(
             id = "fw_other",
             label = "Other",
+            emoji = "\uD83D\uDCC4",
             colorArgb = 0xFF0AA3B5L,
             subcategories = listOf(
                 FlavorSubcategory(
                     id = "fw_papery_musty",
                     label = "Papery / Musty",
+                    emoji = "\uD83D\uDCC4",
                     notes = listOf(
                         FlavorNote("fw_papery", "Papery"),
                         FlavorNote("fw_cardboard", "Cardboard"),
@@ -345,6 +373,7 @@ object SensoryLexicon {
                 FlavorSubcategory(
                     id = "fw_chemical",
                     label = "Chemical",
+                    emoji = "\u2697\uFE0F",
                     notes = listOf(
                         FlavorNote("fw_rubber", "Rubber"),
                         FlavorNote("fw_medicinal", "Medicinal"),
@@ -460,6 +489,7 @@ object SensoryLexicon {
                 FlavorSearchMatch(
                     id = family.id,
                     label = family.label,
+                    emoji = family.emoji,
                     familyId = family.id,
                     familyLabel = family.label,
                     subcategoryLabel = null,
@@ -482,6 +512,7 @@ object SensoryLexicon {
                     FlavorSearchMatch(
                         id = sub.id,
                         label = sub.label,
+                        emoji = sub.emoji,
                         familyId = family.id,
                         familyLabel = family.label,
                         subcategoryLabel = null,
@@ -504,6 +535,7 @@ object SensoryLexicon {
                         FlavorSearchMatch(
                             id = note.id,
                             label = note.label,
+                            emoji = null,
                             familyId = family.id,
                             familyLabel = family.label,
                             subcategoryLabel = sub.label,

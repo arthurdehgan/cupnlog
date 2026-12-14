@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -274,12 +278,79 @@ fun FlavorWheelPickerDialog(
                             Icon(Icons.Default.Close, contentDescription = "Close")
                         }
                     },
-                    actions = {
-                        TextButton(onClick = onDismiss) {
-                            Text("Done", fontWeight = FontWeight.SemiBold)
-                        }
-                    },
                 )
+            },
+            bottomBar = {
+                Surface(tonalElevation = 3.dp) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            AnimatedVisibility(visible = selectedIds.isNotEmpty()) {
+                                Column(modifier = Modifier.padding(bottom = 20.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "Selected (${selectedIds.size}/${SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = onClear,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(32.dp),
+                                        ) {
+                                            Text("Clear")
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 96.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        selectedIds.forEach { id ->
+                                            DescriptorTagPill(
+                                                descriptorId = id,
+                                                onRemove = { onToggle(id) },
+                                            )
+                                        }
+                                    }
+                                    if (atCap) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            "Maximum ${SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD} descriptors per attribute.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                            ) {
+                                Text(
+                                    "Done",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
             },
         ) { innerPadding ->
             Column(
@@ -291,7 +362,14 @@ fun FlavorWheelPickerDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search flavours (e.g. blueberry, honey)") },
+                    placeholder = {
+                        Text(
+                            "Search flavours",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -303,45 +381,6 @@ fun FlavorWheelPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-
-                AnimatedVisibility(visible = selectedIds.isNotEmpty()) {
-                    Column(modifier = Modifier.padding(top = 10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "Selected (${selectedIds.size}/${SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = onClear) {
-                                Text("Clear")
-                            }
-                        }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            selectedIds.forEach { id ->
-                                DescriptorTagPill(
-                                    descriptorId = id,
-                                    onRemove = { onToggle(id) },
-                                )
-                            }
-                        }
-                        if (atCap) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "Maximum ${SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD} descriptors per attribute.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider()
@@ -434,21 +473,21 @@ private fun FlavorFamilyGrid(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (count > 0) {
-                            wheelColor.copy(alpha = 0.14f)
+                            wheelColor.copy(alpha = 0.20f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
                         },
                         border = BorderStroke(
                             width = if (count > 0) 1.5.dp else 1.dp,
                             color = if (count > 0) {
-                                wheelColor.copy(alpha = 0.7f)
+                                wheelColor.copy(alpha = 0.85f)
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant
+                                wheelColor.copy(alpha = 0.35f)
                             },
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(82.dp)
+                            .height(86.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onSelectFamily(family) },
                     ) {
@@ -463,17 +502,29 @@ private fun FlavorFamilyGrid(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(wheelColor),
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = family.emoji,
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(wheelColor),
+                                    )
+                                }
                                 if (count > 0) {
+                                    val onWheelColor = if (wheelColor.luminance() > 0.55f) {
+                                        Color(0xFF231917)
+                                    } else {
+                                        Color.White
+                                    }
                                     Surface(
                                         shape = CircleShape,
                                         color = wheelColor,
-                                        contentColor = Color.White,
+                                        contentColor = onWheelColor,
                                     ) {
                                         Text(
                                             "$count",
@@ -537,9 +588,14 @@ private fun FlavorFamilyDetail(
 
     Spacer(modifier = Modifier.height(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            family.emoji,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .size(14.dp)
+                .size(10.dp)
                 .clip(CircleShape)
                 .background(wheelColor),
         )
@@ -550,50 +606,133 @@ private fun FlavorFamilyDetail(
             fontWeight = FontWeight.Bold,
         )
     }
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // Tier-1 general family selection
-    WheelFilterChip(
-        label = "${family.label} (general)",
-        selected = family.id in selectedIds,
-        enabled = family.id in selectedIds || !atCap,
-        wheelColor = wheelColor,
-        onClick = { onToggle(family.id) },
-    )
-
     Spacer(modifier = Modifier.height(10.dp))
 
-    family.subcategories.forEach { sub ->
-        // Tier-2 subcategory (selectable itself)
+    // Tier-1 general family chip + any standalone leaf subcategories (0 children)
+    val leafSubs = family.subcategories.filter { it.notes.isEmpty() }
+    val groupedSubs = family.subcategories.filter { it.notes.isNotEmpty() }
+
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         WheelFilterChip(
-            label = sub.label,
-            selected = sub.id in selectedIds,
-            enabled = sub.id in selectedIds || !atCap,
+            label = "${family.label} (general)",
+            emoji = family.emoji,
+            selected = family.id in selectedIds,
+            enabled = family.id in selectedIds || !atCap,
             wheelColor = wheelColor,
-            emphasized = true,
-            onClick = { onToggle(sub.id) },
+            onClick = { onToggle(family.id) },
         )
-        if (sub.notes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                sub.notes.forEach { note ->
-                    WheelFilterChip(
-                        label = note.label,
-                        selected = note.id in selectedIds,
-                        enabled = note.id in selectedIds || !atCap,
-                        wheelColor = wheelColor,
-                        onClick = { onToggle(note.id) },
+        leafSubs.forEach { sub ->
+            WheelFilterChip(
+                label = sub.label,
+                emoji = sub.emoji,
+                selected = sub.id in selectedIds,
+                enabled = sub.id in selectedIds || !atCap,
+                wheelColor = wheelColor,
+                onClick = { onToggle(sub.id) },
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Grouped Tier-2 subcategory cards: distinct header strip + Tier-3 leaf chips
+    groupedSubs.forEachIndexed { index, sub ->
+        val subSelected = sub.id in selectedIds
+        val subEnabled = subSelected || !atCap
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+            border = BorderStroke(
+                width = if (subSelected) 1.5.dp else 1.dp,
+                color = if (subSelected) wheelColor else wheelColor.copy(alpha = 0.35f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Distinct tinted header bar clearly separates subcategory from leaf chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(wheelColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = sub.emoji,
+                        style = MaterialTheme.typography.titleMedium,
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = sub.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val onWheelColor = if (wheelColor.luminance() > 0.55f) {
+                        Color(0xFF231917)
+                    } else {
+                        Color.White
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (subSelected) wheelColor else MaterialTheme.colorScheme.surface,
+                        contentColor = if (subSelected) onWheelColor else MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (subSelected) wheelColor else wheelColor.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = subEnabled) { onToggle(sub.id) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (subSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = "General",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = wheelColor.copy(alpha = 0.22f))
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    sub.notes.forEach { note ->
+                        WheelFilterChip(
+                            label = note.label,
+                            selected = note.id in selectedIds,
+                            enabled = note.id in selectedIds || !atCap,
+                            wheelColor = wheelColor,
+                            onClick = { onToggle(note.id) },
+                        )
+                    }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        if (index != groupedSubs.lastIndex) {
+            Spacer(modifier = Modifier.height(12.dp))
+        }
     }
 }
 
@@ -603,8 +742,8 @@ private fun WheelFilterChip(
     selected: Boolean,
     enabled: Boolean,
     wheelColor: Color,
-    emphasized: Boolean = false,
     onClick: () -> Unit,
+    emoji: String? = null,
 ) {
     FilterChip(
         selected = selected,
@@ -612,8 +751,8 @@ private fun WheelFilterChip(
         enabled = enabled,
         label = {
             Text(
-                label,
-                fontWeight = if (emphasized || selected) FontWeight.SemiBold else FontWeight.Normal,
+                if (emoji != null) "$emoji $label" else label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
         },
         leadingIcon = if (selected) {
@@ -628,14 +767,17 @@ private fun WheelFilterChip(
             null
         },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = wheelColor.copy(alpha = 0.18f),
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = wheelColor.copy(alpha = 0.24f),
             selectedLabelColor = MaterialTheme.colorScheme.onSurface,
             selectedLeadingIconColor = wheelColor,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            selectedBorderColor = wheelColor.copy(alpha = 0.7f),
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            selectedBorderColor = wheelColor,
             selectedBorderWidth = 1.5.dp,
         ),
     )
@@ -656,10 +798,10 @@ private fun FlavorSearchRow(
     }
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) wheelColor.copy(alpha = 0.14f) else Color.Transparent,
+        color = if (selected) wheelColor.copy(alpha = 0.20f) else Color.Transparent,
         border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) wheelColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) wheelColor else MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -672,9 +814,16 @@ private fun FlavorSearchRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (match.emoji != null) {
+                Text(
+                    text = match.emoji,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(wheelColor),
             )
