@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -52,6 +52,7 @@ import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.CuppingRepository
+import app.cupnlog.data.RatingAverages
 import app.cupnlog.data.RatingField
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
@@ -171,10 +172,11 @@ fun SwatchCircle(
 /**
  * The coffee identification card: one interactive line per cup, with colour
  * (label inside), name and table position on the left, this rater's overall
- * score on the right. Tapping a scored line expands the six attribute squares
- * and notes below it; tapping again retracts (expansion is independent per
- * line). Unscored cups show a quiet dash and don't expand. [ratingsByCup]
- * maps cup position → this device's rating for that cup.
+ * score on the right. Tapping a scored line expands the six attribute squares,
+ * Dry Aroma, and selected quality descriptors below it; tapping again retracts
+ * (expansion is independent per line). Unscored cups show a quiet dash and
+ * don't expand. [ratingsByCup] maps cup position → this device's rating for
+ * that cup.
  */
 @Composable
 fun CoffeeListCard(
@@ -206,8 +208,8 @@ fun CoffeeListCard(
 }
 
 /** One identification line: identity on the left, overall on the right, and
- *  the expandable detail (attribute squares + notes) below when the cup was
- *  scored. */
+ *  the expandable detail (attribute squares + quality descriptors) below when
+ *  the cup was scored. */
 @Composable
 private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
     val rated = rating?.isRated == true
@@ -259,7 +261,7 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
                     imageVector = if (expanded) {
                         Icons.Default.KeyboardArrowDown
                     } else {
-                        Icons.Default.KeyboardArrowRight
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
                     },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -267,7 +269,7 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
                 )
             }
         }
-        if (expanded && rated && rating != null) {
+        if (expanded && rating != null && rating.isRated) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -289,6 +291,11 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
+            val descriptorsByField = remember(rating) { RatingAverages.descriptorsByField(rating) }
+            if (descriptorsByField.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                DescriptorSummarySection(byField = descriptorsByField)
+            }
         }
     }
 }

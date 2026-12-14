@@ -1,10 +1,12 @@
 package app.cupnlog
 
 import app.cupnlog.data.CupRating
+import app.cupnlog.data.DescriptorConsensus
 import app.cupnlog.data.RatingAverages
 import app.cupnlog.data.RatingField
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.Test
 
 /**
@@ -79,5 +81,111 @@ class RatingAverageTest {
         assertEquals(6.0, RatingAverages.averageField(entries, RatingField.ACIDITY)!!, 0.0)
         assertNull(RatingAverages.averageField(entries, RatingField.SWEETNESS))
         assertEquals(8.5, RatingAverages.averageField(entries, RatingField.OVERALL)!!, 0.0)
+    }
+
+    @Test
+    fun aggregateDescriptorsForField_sortsByFrequencyDescThenLexiconOrder() {
+        val entries = listOf(
+            CupRating(
+                cup = 0,
+                raterId = "a",
+                descriptors = mapOf(
+                    RatingField.FLAVOR to listOf("fw_dark_choc", "fw_blueberry", "fw_jasmine"),
+                ),
+            ),
+            CupRating(
+                cup = 0,
+                raterId = "b",
+                descriptors = mapOf(
+                    RatingField.FLAVOR to listOf("fw_blueberry", "fw_blackberry", "fw_dark_choc"),
+                ),
+            ),
+            CupRating(
+                cup = 0,
+                raterId = "c",
+                descriptors = mapOf(
+                    RatingField.FLAVOR to listOf("fw_blueberry"),
+                ),
+            ),
+        )
+        // Expected: fw_blueberry (3), fw_dark_choc (2), then ties of 1 in lexicon order:
+        // fw_blackberry (Fruity) before fw_jasmine (Floral).
+        assertEquals(
+            listOf(
+                DescriptorConsensus("fw_blueberry", 3),
+                DescriptorConsensus("fw_dark_choc", 2),
+                DescriptorConsensus("fw_blackberry", 1),
+                DescriptorConsensus("fw_jasmine", 1),
+            ),
+            RatingAverages.aggregateDescriptorsForField(entries, RatingField.FLAVOR),
+        )
+    }
+
+    @Test
+    fun aggregateDescriptorsForField_deduplicatesPerRaterAndIgnoresInvalid() {
+        val entries = listOf(
+            CupRating(
+                cup = 0,
+                raterId = "a",
+                descriptors = mapOf(
+                    RatingField.ACIDITY to listOf("ac_citric", "ac_citric", "fw_blueberry", "bogus"),
+                    RatingField.OVERALL to listOf("fw_fruity"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(DescriptorConsensus("ac_citric", 1)),
+            RatingAverages.aggregateDescriptorsForField(entries, RatingField.ACIDITY),
+        )
+        assertTrue(RatingAverages.aggregateDescriptorsForField(entries, RatingField.OVERALL).isEmpty())
+    }
+
+    @Test
+    fun aggregateDescriptorsByField_groupsInCanonicalFieldOrderAndSkipsEmpty() {
+        val entries = listOf(
+            CupRating(
+                cup = 0,
+                raterId = "a",
+                descriptors = mapOf(
+                    RatingField.SWEETNESS to listOf("sw_honey"),
+                    RatingField.DRY_AROMA to listOf("fw_jasmine"),
+                    RatingField.MOUTHFEEL to listOf("mf_silky", "mf_smooth"),
+                ),
+            ),
+            CupRating(
+                cup = 0,
+                raterId = "b",
+                descriptors = mapOf(
+                    RatingField.MOUTHFEEL to listOf("mf_smooth"),
+                ),
+            ),
+        )
+        val grouped = RatingAverages.aggregateDescriptorsByField(entries)
+        assertEquals(
+            listOf(RatingField.DRY_AROMA, RatingField.MOUTHFEEL, RatingField.SWEETNESS),
+            grouped.map { it.first },
+        )
+        assertEquals(
+            listOf(DescriptorConsensus("mf_smooth", 2), DescriptorConsensus("mf_silky", 1)),
+            grouped[1].second,
+        )
+    }
+
+    @Test
+    fun descriptorsByField_sortsSingleRaterByLexiconOrder() {
+        val rating = CupRating(
+            cup = 0,
+            raterId = "a",
+            descriptors = mapOf(
+                RatingField.MOUTHFEEL to listOf("mf_metallic", "mf_silky", "mf_smooth"),
+            ),
+        )
+        val grouped = RatingAverages.descriptorsByField(rating)
+        assertEquals(1, grouped.size)
+        assertEquals(RatingField.MOUTHFEEL, grouped.single().first)
+        assertEquals(
+            listOf("mf_smooth", "mf_silky", "mf_metallic"),
+            grouped.single().second.map { it.id },
+        )
     }
 }

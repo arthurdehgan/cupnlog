@@ -57,8 +57,9 @@ private sealed interface ComparisonDetailSource {
  * Tapping the cup header, the Average box, or any rater box unfolds that
  * breakdown:
  *  - Average: per-attribute group averages across raters + dry aroma average +
- *    every participant's shared tasting notes attributed by name.
- *  - Any rater: that taster's individual attribute scores, dry aroma, and notes.
+ *    aggregated consensus quality descriptors sorted by frequency (`×N`).
+ *  - Any rater: that taster's individual attribute scores, dry aroma, and
+ *    selected quality descriptors.
  *
  * Blind sessions that have not been revealed pass [cupLabel] / [cupColor] that
  * render positions only ("Cup N", a neutral swatch); never a name, label or
@@ -312,6 +313,11 @@ private fun GroupAverageBreakdown(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    val consensusByField = remember(entries) { RatingAverages.aggregateDescriptorsByField(entries) }
+    if (consensusByField.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        DescriptorSummarySection(byField = consensusByField)
+    }
 }
 
 @Composable
@@ -356,6 +362,11 @@ private fun RaterBreakdown(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    val descriptorsByField = remember(rating) { RatingAverages.descriptorsByField(rating) }
+    if (descriptorsByField.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        DescriptorSummarySection(byField = descriptorsByField)
+    }
 }
 
 /** One rater's Overall box (score or a quiet dash) with the rater's name. */

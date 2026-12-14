@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import app.cupnlog.data.DescriptorConsensus
 import app.cupnlog.data.FlavorFamily
 import app.cupnlog.data.FlavorSearchMatch
 import app.cupnlog.data.QualityOption
@@ -121,6 +122,49 @@ fun DescriptorTagPill(
                     contentDescription = "Remove ${info.label}",
                     modifier = Modifier.size(14.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Read-only grouped display of quality descriptors for a cup (used in
+ * `CoffeeListCard`, `RaterBreakdown`, and `GroupAverageBreakdown`).
+ * Each non-empty attribute renders a tiny header followed by tinted pills;
+ * counts > 1 display a consensus badge (e.g. `Blueberry ×3`).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DescriptorSummarySection(
+    byField: List<Pair<RatingField, List<DescriptorConsensus>>>,
+    modifier: Modifier = Modifier,
+) {
+    if (byField.isEmpty()) return
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        byField.forEach { (field, items) ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = field.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items.forEach { item ->
+                        DescriptorTagPill(
+                            descriptorId = item.id,
+                            count = item.count,
+                        )
+                    }
+                }
             }
         }
     }

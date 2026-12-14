@@ -1,7 +1,13 @@
 package app.cupnlog.data
 
+/** One descriptor's frequency across raters for a single cup and attribute. */
+data class DescriptorConsensus(
+    val id: String,
+    val count: Int,
+)
+
 /**
- * Display-only averages across raters for the comparison view.
+ * Display-only averages and descriptor consensus across raters for the comparison view.
  *
  * Deliberately separate from [CuppingMath]: no rating maths belong in
  * CuppingMath, and none is recomputed inline in UI (guardrails §6). Each
@@ -43,4 +49,50 @@ object RatingAverages {
     /** Formats an average for display, e.g. 8.0 → "8.00"; null → a quiet dash. */
     fun formatAverage(average: Double?): String =
         average?.let { formatFixed2(it) } ?: "-"
+
+    /**
+     * Aggregates valid quality descriptors for one [field] across the raters
+     * in [ratingsForCup]. Each rater contributes at most 1 per descriptor ID.
+     * Sorted by count descending, then stable lexicon order ascending.
+     */
+    fun aggregateDescriptorsForField(
+        ratingsForCup: List<CupRating>,
+        field: RatingField,
+    ): List<DescriptorConsensus> {
+        if (!SensoryLexicon.supportsDescriptors(field)) return emptyList()
+        val counts = LinkedHashMap<String, Int>()
+        for (rating in ratingsForCup) {
+            for (id in rating.descriptorsFor(field).distinct()) {
+                if (!SensoryLexicon.isValidFor(field, id)) continue
+                counts[id] = (counts[id] ?: 0) + 1
+            }
+        }
+        return counts.entries
+            .map { (id, count) -> DescriptorConsensus(id = id, count = count) }
+            .sortedWith(
+                compareByDescending<DescriptorConsensus> { it.count }
+                    .thenBy { SensoryLexicon.descriptorById(it.id)?.order ?: Int.MAX_VALUE },
+            )
+    }
+
+    /**
+     * Aggregates quality descriptors across [ratingsForCup], grouped in canonical
+     * [RatingField] order and skipping fields with no descriptors.
+     */
+    fun aggregateDescriptorsByField(
+        ratingsForCup: List<CupRating>,
+    ): List<Pair<RatingField, List<DescriptorConsensus>>> =
+        RatingField.entries.mapNotNull { field ->
+            val items = aggregateDescriptorsForField(ratingsForCup, field)
+            if (items.isEmpty()) null else field to items
+        }
+
+    /**
+     * Single-rater descriptors grouped in canonical [RatingField] order,
+     * sorted by lexicon order within each field, skipping empty fields.
+     */
+    fun descriptorsByField(
+        rating: CupRating,
+    ): List<Pair<RatingField, List<DescriptorConsensus>>> =
+        aggregateDescriptorsByField(listOf(rating))
 }
