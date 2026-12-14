@@ -2,6 +2,7 @@ package app.cupnlog
 
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.RatingAverages
+import app.cupnlog.data.RatingField
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.Test
@@ -64,5 +65,19 @@ class RatingAverageTest {
         assertEquals("-", RatingAverages.formatAverage(null))
         assertEquals("8.00", RatingAverages.formatAverage(8.0))
         assertEquals("7.50", RatingAverages.formatAverage(7.5))
+    }
+
+    @Test
+    fun averageField_averagesEachAttributeIndependentlyAcrossRaters() {
+        val entries = listOf(
+            CupRating(cup = 0, raterId = "a", dryAroma = 7, aroma = 8, flavor = 9, overall = 8),
+            CupRating(cup = 0, raterId = "b", dryAroma = 8, aroma = 7, flavor = null, acidity = 6, overall = 9),
+        )
+        assertEquals(7.5, RatingAverages.averageField(entries, RatingField.DRY_AROMA)!!, 0.0)
+        assertEquals(7.5, RatingAverages.averageField(entries, RatingField.AROMA)!!, 0.0)
+        assertEquals(9.0, RatingAverages.averageField(entries, RatingField.FLAVOR)!!, 0.0)
+        assertEquals(6.0, RatingAverages.averageField(entries, RatingField.ACIDITY)!!, 0.0)
+        assertNull(RatingAverages.averageField(entries, RatingField.SWEETNESS))
+        assertEquals(8.5, RatingAverages.averageField(entries, RatingField.OVERALL)!!, 0.0)
     }
 }

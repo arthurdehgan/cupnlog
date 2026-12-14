@@ -1,6 +1,7 @@
 package app.cupnlog.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -31,8 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cupnlog.data.CoffeeEntry
@@ -42,13 +47,21 @@ import app.cupnlog.data.RatingField
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
 
+private sealed interface ComparisonDetailSource {
+    data object GroupAverage : ComparisonDetailSource
+    data class Rater(val raterId: String) : ComparisonDetailSource
+}
+
 /**
- * Rater-aware comparison for a done session's detail screen (phase 4). Per
- * cup: a bold average of the manual Overall scores and one box per rater with
- * its score (or a quiet dash). The viewer's own attribute chips, dry aroma and
- * notes unfold behind an arrow, matching the end-of-session coffee list.
- * Built rater-aware from day one so a future transport slots in without a
- * redesign.
+ * Rater-aware comparison for a done session's detail screen. Per cup: a bold
+ * average of the manual Overall scores and one box per rater with its score
+ * (or a quiet dash).
+ *
+ * Tapping the cup header, the Average box, or any rater box unfolds that
+ * breakdown:
+ *  - Average: per-attribute group averages across raters + dry aroma average +
+ *    every participant's shared tasting notes attributed by name.
+ *  - Any rater: that taster's individual attribute scores, dry aroma, and notes.
  *
  * Blind sessions that have not been revealed pass [cupLabel] / [cupColor] that
  * render positions only ("Cup N", a neutral swatch); never a name, label or
@@ -72,6 +85,14 @@ fun ComparisonCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (raterOrder.size > 1) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    "Tap Average or any taster to inspect attributes and notes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
             coffees.forEachIndexed { index, coffee ->
                 CupComparisonRow(
@@ -100,19 +121,39 @@ private fun CupComparisonRow(
     myId: String,
 ) {
     val average = RatingAverages.averageOverall(entries)
-    val mine = entries.firstOrNull { it.raterId == myId }
-    // Same expand contract as the end-of-session coffee list: the summary
-    // (average + one box per rater) stays visible, the viewer's own attribute
-    // scores / dry aroma / notes unfold behind the arrow.
-    val canExpand = mine != null && mine.isRated
-    var expanded by remember { mutableStateOf(false) }
+    val canExpand = entries.any { it.isRated }
+    val isMultiRater = raterOrder.size > 1
+    var selectedSource by remember { mutableStateOf<ComparisonDetailSource?>(null) }
+    val expanded = selectedSource != null
+
+    fun toggleDefault() {
+        if (!canExpand) return
+        selectedSource = if (expanded) {
+            null
+        } else if (isMultiRater) {
+            ComparisonDetailSource.GroupAverage
+        } else {
+            val soleId = raterOrder.firstOrNull()?.first ?: entries.firstOrNull()?.raterId ?: myId
+            ComparisonDetailSource.Rater(soleId)
+        }
+    }
+
+    fun toggleSource(source: ComparisonDetailSource) {
+        if (!canExpand) return
+        selectedSource = if (selectedSource == source) null else source
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
-            .then(if (canExpand) Modifier.clickable { expanded = !expanded } else Modifier),
+            .animateContentSize(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (canExpand) Modifier.clickable { toggleDefault() } else Modifier),
+        ) {
             SwatchCircle(
                 colorArgb = colorArgb,
                 insideText = insideText,
@@ -131,7 +172,7 @@ private fun CupComparisonRow(
                     imageVector = if (expanded) {
                         Icons.Default.KeyboardArrowDown
                     } else {
-                        Icons.Default.KeyboardArrowRight
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
                     },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -148,11 +189,32 @@ private fun CupComparisonRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val averageSelected = selectedSource == ComparisonDetailSource.GroupAverage
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.width(72.dp),
+                border = if (averageSelected) {
+                    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .width(72.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (canExpand) {
+                            Modifier.clickable {
+                                if (isMultiRater) {
+                                    toggleSource(ComparisonDetailSource.GroupAverage)
+                                } else {
+                                    toggleDefault()
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
             ) {
                 Column(
                     modifier = Modifier
@@ -170,51 +232,180 @@ private fun CupComparisonRow(
             }
             raterOrder.forEach { (raterId, raterName) ->
                 val rating = entries.firstOrNull { it.raterId == raterId }
+                val source = ComparisonDetailSource.Rater(raterId)
                 OverallBox(
                     name = raterName.ifBlank { "Rater" },
                     score = rating?.overall,
                     isMine = raterId == myId,
+                    selected = selectedSource == source,
+                    onClick = if (canExpand) {
+                        { toggleSource(source) }
+                    } else {
+                        null
+                    },
                 )
             }
         }
-        if (expanded && mine != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                RatingField.entries
-                    .filter { it != RatingField.OVERALL && it != RatingField.DRY_AROMA }
-                    .forEach { field ->
-                        MiniChip(
-                            label = field.label,
-                            score = mine.scoreFor(field),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+        when (val source = selectedSource) {
+            ComparisonDetailSource.GroupAverage -> {
+                Spacer(modifier = Modifier.height(10.dp))
+                GroupAverageBreakdown(
+                    entries = entries,
+                    raterOrder = raterOrder,
+                    myId = myId,
+                )
             }
-            Text(
-                "Dry aroma: " + (mine.dryAroma?.let { "$it / 10" } ?: "not rated"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (mine.notes.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(mine.notes, style = MaterialTheme.typography.bodySmall)
+            is ComparisonDetailSource.Rater -> {
+                val raterName = raterOrder
+                    .firstOrNull { it.first == source.raterId }
+                    ?.second
+                    ?.ifBlank { "Rater" }
+                    ?: "Rater"
+                val rating = entries.firstOrNull { it.raterId == source.raterId }
+                Spacer(modifier = Modifier.height(10.dp))
+                RaterBreakdown(
+                    header = if (source.raterId == myId) "Your ratings" else "$raterName's ratings",
+                    rating = rating,
+                )
             }
-        } else if (!canExpand) {
-            Text(
-                "No rating",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            null -> {
+                if (!canExpand) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "No rating",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupAverageBreakdown(
+    entries: List<CupRating>,
+    raterOrder: List<Pair<String, String>>,
+    myId: String,
+) {
+    val brewedFields = RatingField.entries.filter {
+        it != RatingField.OVERALL && it != RatingField.DRY_AROMA
+    }
+    Text(
+        "Group average",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        brewedFields.forEach { field ->
+            val avg = RatingAverages.averageField(entries, field)
+            MiniChip(
+                label = field.label,
+                scoreText = RatingAverages.formatAverage(avg),
+                compactValue = avg != null,
+                modifier = Modifier.weight(1f),
             )
         }
+    }
+    val dryAvg = RatingAverages.averageField(entries, RatingField.DRY_AROMA)
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+        "Dry aroma avg: " + (dryAvg?.let { "${RatingAverages.formatAverage(it)} / 10" } ?: "not rated"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val notesByRater = raterOrder.mapNotNull { (raterId, raterName) ->
+        val note = entries.firstOrNull { it.raterId == raterId }?.notes?.trim().orEmpty()
+        if (note.isBlank()) null
+        else {
+            val display = if (raterId == myId) {
+                raterName.ifBlank { "You" }
+            } else {
+                raterName.ifBlank { "Rater" }
+            }
+            display to note
+        }
+    }
+    if (notesByRater.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            notesByRater.forEach { (author, note) ->
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append("$author: ")
+                        }
+                        append(note)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RaterBreakdown(
+    header: String,
+    rating: CupRating?,
+) {
+    val brewedFields = RatingField.entries.filter {
+        it != RatingField.OVERALL && it != RatingField.DRY_AROMA
+    }
+    Text(
+        header,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    if (rating == null || !rating.isRated) {
+        Text(
+            "No ratings from this taster for this cup.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        brewedFields.forEach { field ->
+            MiniChip(
+                label = field.label,
+                scoreText = rating.scoreFor(field)?.toString() ?: "-",
+                compactValue = false,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+        "Dry aroma: " + (rating.dryAroma?.let { "$it / 10" } ?: "not rated"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (rating.notes.isNotBlank()) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(rating.notes, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 /** One rater's Overall box (score or a quiet dash) with the rater's name. */
 @Composable
-private fun OverallBox(name: String, score: Int?, isMine: Boolean) {
+private fun OverallBox(
+    name: String,
+    score: Int?,
+    isMine: Boolean,
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (isMine) {
@@ -227,12 +418,20 @@ private fun OverallBox(name: String, score: Int?, isMine: Boolean) {
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        modifier = Modifier.width(64.dp),
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = Modifier
+            .width(64.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -250,9 +449,14 @@ private fun OverallBox(name: String, score: Int?, isMine: Boolean) {
     }
 }
 
-/** One attribute chip: the score (or a quiet dash) with its label underneath. */
+/** One attribute chip: the score or formatted average with its label underneath. */
 @Composable
-private fun MiniChip(label: String, score: Int?, modifier: Modifier = Modifier) {
+private fun MiniChip(
+    label: String,
+    scoreText: String,
+    compactValue: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -260,15 +464,18 @@ private fun MiniChip(label: String, score: Int?, modifier: Modifier = Modifier) 
         modifier = modifier.aspectRatio(1f),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                score?.toString() ?: "-",
-                style = MaterialTheme.typography.titleMedium,
+                scoreText,
+                fontSize = if (compactValue) 12.sp else 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
             )
             Text(
                 label,
