@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -837,41 +838,84 @@ private fun FinishedContent(
             }
         }
     }
-    // Bottom actions as one full-width stack: the primary next action filled,
-    // the escape hatches outlined below it. Identical rhythm in every variant
-    // (blind, revealed, empty session); only which action is primary changes.
+    // Bottom actions as one full-width stack: exactly one primary filled
+    // Button for the immediate next step, with secondary actions stepped down
+    // to FilledTonalButton / OutlinedButton.
     Spacer(modifier = Modifier.height(24.dp))
-    if (plan.blind && !blindRevealed && sessionId != null) {
+    val showIdentify = plan.blind && !blindRevealed && sessionId != null
+    val showExchange = platformSupportsRatingsExchange && sessionId != null && plan.coffees.isNotEmpty()
+    if (showIdentify) {
         Button(
             onClick = { vm.openIdentifyCups(sessionId, Screen.LiveSession) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
         ) {
-            Text("Identify the cups")
+            Text("Identify the cups", fontWeight = FontWeight.SemiBold)
         }
         Spacer(modifier = Modifier.height(8.dp))
     }
     // Straight from Done into the phase-4 exchange: the host collects, a guest
     // sends. Same entry points as the past-session detail screen.
-    if (platformSupportsRatingsExchange && sessionId != null && plan.coffees.isNotEmpty()) {
-        Button(
-            onClick = {
-                if (sessionOrigin == SessionOrigin.JOINED) {
-                    vm.openSendRatings(sessionId, Screen.LiveSession)
-                } else {
-                    vm.openCollectRatings(sessionId, Screen.LiveSession)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (sessionOrigin == SessionOrigin.JOINED) "Send my ratings" else "Collect ratings")
+    if (showExchange) {
+        val exchangeLabel = if (sessionOrigin == SessionOrigin.JOINED) {
+            "Send my ratings"
+        } else {
+            "Collect ratings"
+        }
+        val onExchange = {
+            if (sessionOrigin == SessionOrigin.JOINED) {
+                vm.openSendRatings(sessionId, Screen.LiveSession)
+            } else {
+                vm.openCollectRatings(sessionId, Screen.LiveSession)
+            }
+        }
+        if (!showIdentify) {
+            Button(
+                onClick = onExchange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            ) {
+                Text(exchangeLabel, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onExchange,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(exchangeLabel)
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
     }
-    Button(
-        onClick = { vm.goHomeAfterSession() },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("New cupping")
+    when {
+        !showIdentify && !showExchange -> {
+            Button(
+                onClick = { vm.goHomeAfterSession() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            ) {
+                Text("New cupping", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        showIdentify && showExchange -> {
+            OutlinedButton(
+                onClick = { vm.goHomeAfterSession() },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("New cupping")
+            }
+        }
+        else -> {
+            FilledTonalButton(
+                onClick = { vm.goHomeAfterSession() },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("New cupping")
+            }
+        }
     }
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedButton(
