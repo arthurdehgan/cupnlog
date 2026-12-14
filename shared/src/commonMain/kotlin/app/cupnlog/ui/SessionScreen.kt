@@ -1,5 +1,6 @@
 package app.cupnlog.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,9 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,7 +48,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,7 +84,6 @@ import app.cupnlog.ui.components.DescriptorChipRow
 import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
 import app.cupnlog.ui.components.ScorePickerBar
-import app.cupnlog.ui.components.StatLine
 import app.cupnlog.ui.components.SwatchCircle
 import app.cupnlog.ui.components.displaySessionName
 
@@ -127,6 +130,18 @@ fun SessionScreen(vm: CuppingViewModel) {
                     }
                 },
                 actions = {
+                    if (!running && !finished && session.plan.cupCount > 0) {
+                        if (session.plannedSessionId == null) {
+                            IconButton(onClick = { vm.saveSetup() }) {
+                                Icon(Icons.Default.Save, contentDescription = "Save setup")
+                            }
+                        }
+                        if (platformSupportsSetupSharing) {
+                            IconButton(onClick = { vm.shareSetupFromPreparation() }) {
+                                Icon(Icons.Default.Share, contentDescription = "Share setup")
+                            }
+                        }
+                    }
                     IconButton(onClick = { vm.openSettings() }) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -240,7 +255,6 @@ fun SessionScreen(vm: CuppingViewModel) {
                 !running -> ReadyToStartContent(
                     vm = vm,
                     plan = session.plan,
-                    elapsedSec = elapsedSec,
                     myRatings = myRatings,
                     blindCupsShuffled = session.blindCupsShuffled,
                     plannedSetups = plannedSetups,
@@ -276,15 +290,14 @@ fun SessionScreen(vm: CuppingViewModel) {
 
 /** Timer not running yet: unified pre-pour Preparation screen with setup
  *  summary (water/dose + cup swatches, blind-safe), optional blind shuffle,
- *  optional dry aroma, save/share actions, saved-setup picker on quick-start,
- *  and step timeline preview. The single Start cupping CTA stays pinned in
- *  the Scaffold bottomBar so it is always reachable without scrolling. */
+ *  optional dry aroma, save/share actions, and saved-setup picker on
+ *  quick-start. The single Start cupping CTA stays pinned in the Scaffold
+ *  bottomBar so it is always reachable without scrolling. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadyToStartContent(
     vm: CuppingViewModel,
     plan: CuppingPlan,
-    elapsedSec: Long,
     myRatings: Map<Int, CupRating>,
     blindCupsShuffled: Boolean,
     plannedSetups: List<SavedSession>,
@@ -327,20 +340,55 @@ private fun ReadyToStartContent(
                     .fillMaxWidth()
                     .padding(16.dp),
             ) {
-                StatLine(label = "Coffees", value = "${plan.cupCount}")
-                StatLine(label = "Cup size", value = "${plan.cupSizeMl} ml")
-                StatLine(
-                    label = "Water to boil",
-                    value = CuppingMath.formatWaterMl(
-                        CuppingMath.waterTotalMl(plan.cupSizeMl, plan.cupCount)
-                    ),
-                )
-                StatLine(
-                    label = "Coffee per cup",
-                    value = CuppingMath.formatGrams(
-                        CuppingMath.coffeePerCupG(plan.cupSizeMl)
-                    ),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        plan.sessionName.ifBlank {
+                            "${plan.cupCount} cup${if (plan.cupCount == 1) "" else "s"}"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        buildString {
+                            if (plan.sessionName.isNotBlank()) {
+                                append(plan.cupCount).append(" cup")
+                                if (plan.cupCount != 1) append('s')
+                                append(" \u00b7 ")
+                            }
+                            append(plan.cupSizeMl).append(" ml")
+                            if (plan.blind) append(" \u00b7 Blind")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PrepMetricTile(
+                        label = "Water to boil",
+                        value = CuppingMath.formatWaterMl(
+                            CuppingMath.waterTotalMl(plan.cupSizeMl, plan.cupCount),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    PrepMetricTile(
+                        label = "Coffee per cup",
+                        value = CuppingMath.formatGrams(
+                            CuppingMath.coffeePerCupG(plan.cupSizeMl),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     if (plan.blind) {
@@ -348,7 +396,7 @@ private fun ReadyToStartContent(
                     } else {
                         "Your cups on the table:"
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -384,26 +432,6 @@ private fun ReadyToStartContent(
                         }
                     }
                 }
-                val showSave = selectedSetupId == null
-                val showShare = platformSupportsSetupSharing
-                if (showSave || showShare) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (showSave) {
-                            TextButton(onClick = { vm.saveSetup() }) {
-                                Text("Save setup")
-                            }
-                        }
-                        if (showShare) {
-                            TextButton(onClick = { vm.shareSetupFromPreparation() }) {
-                                Text("Share setup")
-                            }
-                        }
-                    }
-                }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -436,30 +464,83 @@ private fun ReadyToStartContent(
             Spacer(modifier = Modifier.height(12.dp))
         }
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            var dryAromaExpanded by remember(plan) { mutableStateOf(false) }
             var dryAromaWheelCup by remember(plan) { mutableStateOf<Int?>(null) }
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(
-                    "Dry aroma (optional)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Smell the dry grounds and optionally rate intensity (1 to 10) and pick " +
-                        "flavour wheel descriptors. This is separate from brewed aroma.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                repeat(plan.cupCount) { cup ->
-                    DryAromaPreparationRow(
-                        label = if (plan.blind) "Cup ${cup + 1}"
-                        else plan.coffees.getOrNull(cup)?.displayName ?: "Cup ${cup + 1}",
-                        score = myRatings[cup]?.dryAroma,
-                        descriptors = myRatings[cup]?.descriptorsFor(RatingField.DRY_AROMA).orEmpty(),
-                        onScore = { vm.setCupRatingScore(cup, RatingField.DRY_AROMA, it) },
-                        onOpenWheel = { dryAromaWheelCup = cup },
+            val dryRatedCount = (0 until plan.cupCount).count { cup ->
+                val rating = myRatings[cup]
+                rating?.dryAroma != null ||
+                    rating?.descriptorsFor(RatingField.DRY_AROMA)?.isNotEmpty() == true
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { dryAromaExpanded = !dryAromaExpanded }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Dry aroma (optional)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!dryAromaExpanded) {
+                            Text(
+                                "Rate dry-ground intensity and flavour descriptors before pouring.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    if (dryRatedCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                "$dryRatedCount/${plan.cupCount}",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (dryAromaExpanded) {
+                            Icons.Default.KeyboardArrowDown
+                        } else {
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight
+                        },
+                        contentDescription = if (dryAromaExpanded) "Collapse dry aroma" else "Expand dry aroma",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
+                }
+                AnimatedVisibility(visible = dryAromaExpanded) {
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    ) {
+                        Text(
+                            "Smell the dry grounds and optionally rate intensity (1 to 10) and pick " +
+                                "flavour wheel descriptors. This is separate from brewed aroma.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        repeat(plan.cupCount) { cup ->
+                            DryAromaPreparationRow(
+                                label = if (plan.blind) "Cup ${cup + 1}"
+                                else plan.coffees.getOrNull(cup)?.displayName ?: "Cup ${cup + 1}",
+                                score = myRatings[cup]?.dryAroma,
+                                descriptors = myRatings[cup]?.descriptorsFor(RatingField.DRY_AROMA).orEmpty(),
+                                onScore = { vm.setCupRatingScore(cup, RatingField.DRY_AROMA, it) },
+                                onOpenWheel = { dryAromaWheelCup = cup },
+                            )
+                        }
+                    }
                 }
             }
             dryAromaWheelCup?.takeIf { it in 0 until plan.cupCount }?.let { cup ->
@@ -493,8 +574,33 @@ private fun ReadyToStartContent(
             }
         }
     }
-    Spacer(modifier = Modifier.height(16.dp))
-    StepsCard(elapsedSec = elapsedSec, currentStep = null)
+}
+
+@Composable
+private fun PrepMetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
 }
 
 @Composable
