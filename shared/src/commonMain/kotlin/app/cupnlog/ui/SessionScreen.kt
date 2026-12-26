@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -44,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,13 +80,16 @@ import app.cupnlog.data.descriptorsFor
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
 import app.cupnlog.ui.components.BlindCoffeeListCard
+import app.cupnlog.ui.components.BottomActionBar
 import app.cupnlog.ui.components.CoffeeListCard
+import app.cupnlog.ui.components.ComparisonCard
 import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.DescriptorChipRow
 import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
 import app.cupnlog.ui.components.SavedSetupCard
 import app.cupnlog.ui.components.ScorePickerBar
+import app.cupnlog.ui.components.SectionEyebrow
 import app.cupnlog.ui.components.SwatchCircle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +100,7 @@ fun SessionScreen(vm: CuppingViewModel) {
     val showLeaveDialog by vm.showLeaveDialog.collectAsState()
     val history by vm.history.collectAsState()
     val myId by vm.myId.collectAsState()
+    val myName by vm.myName.collectAsState()
     val myRatings by vm.myRatings.collectAsState()
     val scaQualityTerms by vm.scaQualityTerms.collectAsState()
     val plannedSetups = history.filter { it.status == SessionStatus.PLANNED }
@@ -157,36 +159,31 @@ fun SessionScreen(vm: CuppingViewModel) {
         bottomBar = {
             when {
                 !running && !finished -> {
-                    Surface(tonalElevation = 3.dp) {
-                        Column(
+                    BottomActionBar {
+                        if (!session.isGuest) {
+                            Text(
+                                "Press as water first hits the grounds (0:00)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        Button(
+                            onClick = { vm.beginTimer() },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .height(54.dp),
                         ) {
-                            if (!session.isGuest) {
-                                Text(
-                                    "Press as water first hits the grounds (0:00)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                            Button(
-                                onClick = { vm.beginTimer() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    if (session.isGuest) "Start tasting" else "Start cupping",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (session.isGuest) "Start tasting" else "Start cupping",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -194,23 +191,28 @@ fun SessionScreen(vm: CuppingViewModel) {
                     val stages = CuppingTimeline.guestStages
                     val roundIndex = session.guestRoundIndex.coerceIn(0, stages.lastIndex)
                     val nextStage = stages.getOrNull(roundIndex + 1)
-                    Surface(tonalElevation = 3.dp) {
+                    BottomActionBar {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (roundIndex > 0) {
-                                OutlinedButton(onClick = { vm.previousGuestRound() }) {
-                                    Text("Back")
+                                OutlinedButton(
+                                    onClick = { vm.previousGuestRound() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.height(50.dp),
+                                ) {
+                                    Text("Back", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Button(
                                 onClick = { vm.advanceGuestRound() },
-                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
                             ) {
                                 Text(
                                     if (nextStage != null) {
@@ -218,6 +220,7 @@ fun SessionScreen(vm: CuppingViewModel) {
                                     } else {
                                         "Finish cupping"
                                     },
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -226,36 +229,30 @@ fun SessionScreen(vm: CuppingViewModel) {
                     }
                 }
                 running && !finished && !current.isLast -> {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                            ) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        if (next?.isLast == true) {
-                                            confirmFinishSkip = true
-                                        } else {
-                                            vm.skipStep()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        if (current.title.contains("third", ignoreCase = true)) {
-                                            "Skip third round"
-                                        } else {
-                                            "Skip step \u2192 ${next?.title ?: "done"}"
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                    BottomActionBar {
+                        FilledTonalButton(
+                            onClick = {
+                                if (next?.isLast == true) {
+                                    confirmFinishSkip = true
+                                } else {
+                                    vm.skipStep()
                                 }
-                            }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Text(
+                                if (current.title.contains("third", ignoreCase = true)) {
+                                    "Skip third round"
+                                } else {
+                                    "Skip step \u2192 ${next?.title ?: "done"}"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -281,37 +278,33 @@ fun SessionScreen(vm: CuppingViewModel) {
             }
             when {
                 finished -> {
-                    // The Finished screen reads the reveal state from the saved
-                    // history row (see onCuppingComplete's savedSessionId).
+                    // The Finished screen reads ratings and reveal state from the
+                    // saved history row so collected/shared results show immediately.
                     val savedRow = history.firstOrNull { it.id == session.savedSessionId }
                     val origin = savedRow?.origin
                         ?: history.firstOrNull { it.id == session.plannedSessionId }?.origin
                         ?: SessionOrigin.OWN
-                    // This device's ratings keyed by cup position, shown inline
-                    // on the identification card; the VM-held ratings cover the
-                    // brief window before the Done save has landed.
-                    val ratingsByCup = savedRow?.ratings
-                        ?.filter { it.raterId == myId }
-                        ?.associateBy { it.cup }
-                        ?: myRatings
+                    val allRatings = savedRow?.ratings ?: myRatings.entries
+                        .sortedBy { it.key }
+                        .map { (cup, rating) -> rating.copy(cup = cup, raterId = myId, rater = myName) }
+                        .filter { it.isRated }
                     FinishedContent(
                         vm = vm,
                         plan = session.plan,
                         sessionId = session.savedSessionId ?: session.plannedSessionId,
                         blindRevealed = savedRow?.revealedAtMs != null,
                         sessionOrigin = origin,
+                        myId = myId,
                         // After a confirmed identification the saved row's
-                        // coffees are the ones reordered into cup positions;
-                        // the live plan keeps the setup order.
+                        // coffees are reordered into cup positions.
                         revealedCoffees = savedRow?.plan?.coffees,
-                        ratingsByCup = ratingsByCup,
+                        allRatings = allRatings,
                     )
                 }
                 !running -> ReadyToStartContent(
                     vm = vm,
                     plan = session.plan,
                     isGuest = session.isGuest,
-                    showScaTerms = scaQualityTerms,
                     myRatings = myRatings,
                     blindCupsShuffled = session.blindCupsShuffled,
                     plannedSetups = plannedSetups,
@@ -387,7 +380,6 @@ private fun ReadyToStartContent(
     vm: CuppingViewModel,
     plan: CuppingPlan,
     isGuest: Boolean,
-    showScaTerms: Boolean,
     myRatings: Map<Int, CupRating>,
     blindCupsShuffled: Boolean,
     plannedSetups: List<SavedSession>,
@@ -400,11 +392,7 @@ private fun ReadyToStartContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Saved setups",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            SectionEyebrow("Saved setups")
             if (selectedSetupId != null) {
                 Text(
                     "Tap to load \u00b7 tap again to clear",
@@ -449,7 +437,12 @@ private fun ReadyToStartContent(
     }
 
     if (plan.cupCount > 0) {
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -566,7 +559,12 @@ private fun ReadyToStartContent(
         }
         Spacer(modifier = Modifier.height(12.dp))
         if (plan.blind && !isGuest) {
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -593,7 +591,12 @@ private fun ReadyToStartContent(
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             var dryAromaExpanded by remember(plan) { mutableStateOf(false) }
             var dryAromaWheelCup by remember(plan) { mutableStateOf<Int?>(null) }
             val dryRatedCount = (0 until plan.cupCount).count { cup ->
@@ -687,16 +690,20 @@ private fun ReadyToStartContent(
                     onToggle = { vm.toggleCupDescriptor(cup, RatingField.DRY_AROMA, it) },
                     onClear = { vm.setCupDescriptors(cup, RatingField.DRY_AROMA, emptyList()) },
                     onDismiss = { dryAromaWheelCup = null },
-                    showScaTerms = showScaTerms,
                 )
             }
         }
     } else {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Get everything ready",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -705,6 +712,7 @@ private fun ReadyToStartContent(
                         "\u2022 Place your cups in a row.\n" +
                         "\u2022 Press Start cupping as water first hits the grounds of the first coffee.",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1261,17 +1269,13 @@ private fun StepSuggestedRatingsSection(
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             if (plan.blind) {
-                                                SwatchCircle(
-                                                    colorArgb = CoffeeEntry.FALLBACK_COLOR,
-                                                    size = 16.dp,
-                                                )
                                                 Text(
                                                     text = "Cup ${cup + 1}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Medium,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
                                                 )
                                             } else {
                                                 SwatchCircle(
@@ -1280,11 +1284,26 @@ private fun StepSuggestedRatingsSection(
                                                     size = 20.dp,
                                                 )
                                             }
-                                            Text(
-                                                text = score?.toString() ?: "\u00b7",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (score != null) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                                contentColor = if (score != null) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = score?.let { "$it/10" } ?: "-",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1336,11 +1355,8 @@ private fun StepSuggestedRatingsSection(
     }
 }
 
-/** Done screen: coffee identification, unless this was an empty quick-start session.
- *  Blind, un-identified sessions show positions only and offer the "Identify
- *  the cups" flow (label under each cup → position). Revealed sessions list
- *  the coffees in cup positions: [revealedCoffees] from the saved row, not
- *  the live plan, with this device's ratings inline ([ratingsByCup]). */
+/** Done screen: immediate session summary (radar, per-cup scores, and group
+ *  comparison when ratings exist) with blind redaction preserved until reveal. */
 @Composable
 private fun FinishedContent(
     vm: CuppingViewModel,
@@ -1348,9 +1364,21 @@ private fun FinishedContent(
     sessionId: String?,
     blindRevealed: Boolean,
     sessionOrigin: SessionOrigin,
+    myId: String,
     revealedCoffees: List<CoffeeEntry>? = null,
-    ratingsByCup: Map<Int, CupRating> = emptyMap(),
+    allRatings: List<CupRating> = emptyList(),
 ) {
+    val displayCoffees = revealedCoffees ?: plan.coffees
+    val ratingsByCup = allRatings.groupBy { it.cup }
+    val raterOrder = allRatings
+        .groupBy { it.raterId }
+        .map { (id, entries) ->
+            id to entries.firstOrNull { it.rater.isNotBlank() }?.rater.orEmpty()
+        }
+        .sortedWith(compareBy({ it.second.ifBlank { it.first } }, { it.first }))
+    val isBlindHidden = plan.blind && !blindRevealed
+    val hasGroupResults = raterOrder.size > 1
+
     if (plan.coffees.isEmpty()) {
         Text(
             "Empty Cupping Session",
@@ -1371,60 +1399,84 @@ private fun FinishedContent(
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.height(4.dp))
+        val metaLine = buildString {
+            append(plan.cupCount).append(" cup")
+            if (plan.cupCount != 1) append('s')
+            append(" \u00b7 ").append(plan.cupSizeMl).append(" ml")
+            if (hasGroupResults) {
+                append(" \u00b7 ").append(raterOrder.size).append(" tasters")
+            }
+            append(" \u00b7 Saved to history")
+        }
+        Text(
+            metaLine,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (isBlindHidden) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                if (sessionOrigin == SessionOrigin.JOINED) {
+                    "Identify the cups on this device or accept a host reveal. " +
+                        "Scores stay tied to cup positions."
+                } else {
+                    "Identify the cups to reveal their names. Scores stay tied " +
+                        "to cup positions."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
         when {
-            plan.blind && !blindRevealed -> {
-                Text(
-                    if (sessionOrigin == SessionOrigin.JOINED) {
-                        "You can identify the cups on this device or accept a reveal " +
-                            "from the host. The session was saved to your history."
-                    } else {
-                        "Coffee names stay hidden until you identify the cups. The session " +
-                            "was saved to your history."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            isBlindHidden && allRatings.isNotEmpty() -> {
+                ComparisonCard(
+                    coffees = displayCoffees,
+                    ratingsByCup = ratingsByCup,
+                    raterOrder = raterOrder,
+                    myId = myId,
+                    cupLabel = { "Cup ${it + 1}" },
+                    cupColor = { CoffeeEntry.FALLBACK_COLOR },
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+            }
+            isBlindHidden -> {
                 BlindCoffeeListCard(cupCount = plan.cupCount)
             }
-            else -> {
-                Text(
-                    if (plan.blind) {
-                        "Coffee names are revealed. The session was saved to your history."
-                    } else {
-                        "Identify each cup below by its colour and number. " +
-                            "The session was saved to your history."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                CoffeeListCard(
-                    coffees = revealedCoffees ?: plan.coffees,
+            allRatings.isNotEmpty() -> {
+                ComparisonCard(
+                    coffees = displayCoffees,
                     ratingsByCup = ratingsByCup,
+                    raterOrder = raterOrder,
+                    myId = myId,
+                )
+            }
+            else -> {
+                CoffeeListCard(
+                    coffees = displayCoffees,
+                    ratingsByCup = emptyMap(),
                 )
             }
         }
     }
-    // Bottom actions as one full-width stack: exactly one primary filled
-    // Button for the immediate next step, with secondary actions stepped down
-    // to FilledTonalButton / OutlinedButton.
-    Spacer(modifier = Modifier.height(24.dp))
+    // Bottom actions as one full-width stack: one primary filled Button for
+    // the immediate next step, with secondary actions stepped down.
+    Spacer(modifier = Modifier.height(20.dp))
     val showIdentify = plan.blind && !blindRevealed && sessionId != null
     val showExchange = platformSupportsRatingsExchange && sessionId != null && plan.coffees.isNotEmpty()
+    val exchangeIsPrimary = showExchange && !showIdentify && !hasGroupResults
+    val newCuppingIsPrimary = !showIdentify && !exchangeIsPrimary
     if (showIdentify) {
         Button(
             onClick = { vm.openIdentifyCups(sessionId, Screen.LiveSession) },
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
         ) {
-            Text("Identify the cups", fontWeight = FontWeight.SemiBold)
+            Text("Identify the cups", fontWeight = FontWeight.Bold)
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
     }
-    // Straight from Done into the phase-4 exchange: the host collects, a guest
-    // sends. Same entry points as the past-session detail screen.
     if (showExchange) {
         val exchangeLabel = if (sessionOrigin == SessionOrigin.JOINED) {
             "Send my ratings"
@@ -1438,58 +1490,74 @@ private fun FinishedContent(
                 vm.openCollectRatings(sessionId, Screen.LiveSession)
             }
         }
-        if (!showIdentify) {
+        if (exchangeIsPrimary) {
             Button(
                 onClick = onExchange,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
             ) {
-                Text(exchangeLabel, fontWeight = FontWeight.SemiBold)
+                Text(exchangeLabel, fontWeight = FontWeight.Bold)
             }
         } else {
             FilledTonalButton(
                 onClick = onExchange,
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
             ) {
-                Text(exchangeLabel)
+                Text(exchangeLabel, fontWeight = FontWeight.SemiBold)
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
     }
     when {
-        !showIdentify && !showExchange -> {
+        newCuppingIsPrimary -> {
             Button(
                 onClick = { vm.goHomeAfterSession() },
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
             ) {
-                Text("New cupping", fontWeight = FontWeight.SemiBold)
+                Text("New cupping", fontWeight = FontWeight.Bold)
             }
         }
         showIdentify && showExchange -> {
             OutlinedButton(
                 onClick = { vm.goHomeAfterSession() },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
             ) {
-                Text("New cupping")
+                Text("New cupping", fontWeight = FontWeight.SemiBold)
             }
         }
         else -> {
             FilledTonalButton(
                 onClick = { vm.goHomeAfterSession() },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
             ) {
-                Text("New cupping")
+                Text("New cupping", fontWeight = FontWeight.SemiBold)
             }
         }
     }
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(10.dp))
     OutlinedButton(
         onClick = { vm.goHistoryAfterSession() },
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
     ) {
-        Text("History")
+        Text("History", fontWeight = FontWeight.SemiBold)
     }
 }

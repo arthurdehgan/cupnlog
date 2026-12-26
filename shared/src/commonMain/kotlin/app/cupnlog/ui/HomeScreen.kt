@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -63,6 +64,7 @@ import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
+import app.cupnlog.data.canDuplicateSetup
 import app.cupnlog.data.descriptorsFor
 import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.DescriptorTagPill
@@ -251,6 +253,7 @@ fun HomeScreen(vm: CuppingViewModel) {
                             onRun = { vm.startPlannedRun(session.id) },
                             onTogglePin = { vm.togglePinSetup(session.id) },
                             onEdit = { vm.editPlannedSetup(session.id) },
+                            onDuplicate = { vm.duplicateSetup(session.id, returnTo = Screen.Home) },
                             onShare = { vm.openShareSetup(session.id) },
                             onRequestDelete = { pendingDelete = session },
                         )
@@ -359,6 +362,7 @@ private fun HomeSavedSetupItem(
     onRun: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
     onShare: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
@@ -403,6 +407,16 @@ private fun HomeSavedSetupItem(
                             },
                         )
                     }
+                    if (session.canDuplicateSetup()) {
+                        DropdownMenuItem(
+                            text = { Text("Duplicate") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onDuplicate()
+                            },
+                        )
+                    }
                     if (platformSupportsSetupSharing) {
                         DropdownMenuItem(
                             text = { Text("Share") },
@@ -435,9 +449,6 @@ private fun LastCompletedSessionCard(
 ) {
     val isBlindHidden = session.blind && session.revealedAtMs == null
     val title = session.plan.sessionName.ifBlank { formatDateTime(session.createdAtMs) }
-    val raterCount = remember(session.ratings) {
-        session.ratings.map { it.raterId }.distinct().size
-    }
     val summaryText = remember(session, isBlindHidden) {
         when {
             session.plan.coffees.isEmpty() -> "Empty Cupping Session"
@@ -490,21 +501,6 @@ private fun LastCompletedSessionCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (raterCount > 0) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    ) {
-                        Text(
-                            text = if (raterCount > 1) "$raterCount tasters" else "Solo",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
             }
             Spacer(modifier = Modifier.height(5.dp))
             Text(

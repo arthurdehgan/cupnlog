@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -491,41 +490,75 @@ private fun PinnedCupSwitcherRow(
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (blindHidden) {
-                            SwatchCircle(
-                                colorArgb = CoffeeEntry.FALLBACK_COLOR,
-                                size = 18.dp,
+                    val overall = rating?.overall
+                    if (blindHidden) {
+                        Text(
+                            text = "Cup ${cup + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (overall != null) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (overall != null) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        ) {
+                            Text(
+                                text = overall?.let { "$it/10" } ?: "-",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
-                        } else {
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             SwatchCircle(
                                 colorArgb = coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
                                 insideText = coffee?.displayLabel,
                                 size = 20.dp,
                             )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (overall != null) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                contentColor = if (overall != null) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            ) {
+                                Text(
+                                    text = overall?.let { "$it/10" } ?: "-",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                         Text(
-                            text = rating?.overall?.toString() ?: "-",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            text = coffee?.displayName?.substringBefore(" ").orEmpty().ifBlank { "Cup ${cup + 1}" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = if (blindHidden) {
-                            "Cup ${cup + 1}"
-                        } else {
-                            coffee?.displayName?.substringBefore(" ").orEmpty().ifBlank { "Cup ${cup + 1}" }
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -621,7 +654,6 @@ internal fun DescriptorPickerModal(
             onToggle = onToggle,
             onClear = onClear,
             onDismiss = onDismiss,
-            showScaTerms = showScaTerms,
         )
     } else if (SensoryLexicon.supportsDescriptors(field)) {
         AttributeQualityDialog(
@@ -639,7 +671,12 @@ internal fun DescriptorPickerModal(
 @Composable
 private fun CompactTimerCard(elapsedSec: Long, current: CuppingStep) {
     val next = CuppingTimeline.nextStep(current)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -676,7 +713,12 @@ private fun GuestRoundBanner(
     stepNumber: Int,
     totalSteps: Int,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

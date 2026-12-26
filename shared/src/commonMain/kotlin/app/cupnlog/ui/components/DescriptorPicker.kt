@@ -276,8 +276,6 @@ fun FlavorWheelPickerDialog(
     onToggle: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
-    @Suppress("UNUSED_PARAMETER")
-    showScaTerms: Boolean = false,
 ) {
     val families = SensoryLexicon.flavorWheelFamilies
     val initialFamilyId = remember {

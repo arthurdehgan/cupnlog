@@ -29,10 +29,13 @@ object RatingMerge {
         raterName: String,
         cupCount: Int,
     ): List<CupRating> {
-        val accepted = incoming
-            .filter { it.cup in 0 until cupCount }
-            .map { it.copy(raterId = raterId, rater = raterName) }
-        return (current.filterNot { it.raterId == raterId } + accepted).sortedBy { it.cup }
+        val byCup = LinkedHashMap<Int, CupRating>()
+        for (entry in incoming) {
+            if (entry.cup in 0 until cupCount) {
+                byCup[entry.cup] = entry.copy(raterId = raterId, rater = raterName)
+            }
+        }
+        return (current.filterNot { it.raterId == raterId } + byCup.values).sortedBy { it.cup }
     }
 
     /**
@@ -46,8 +49,13 @@ object RatingMerge {
         cupCount: Int,
     ): List<CupRating> {
         val mine = current.filter { it.raterId == myId }
-        val others = incoming.filter { it.raterId != myId && it.cup in 0 until cupCount }
-        return (mine + others).sortedBy { it.cup }
+        val othersByKey = LinkedHashMap<Pair<String, Int>, CupRating>()
+        for (entry in incoming) {
+            if (entry.raterId != myId && entry.cup in 0 until cupCount) {
+                othersByKey[entry.raterId to entry.cup] = entry
+            }
+        }
+        return (mine + othersByKey.values).sortedBy { it.cup }
     }
 
     /**

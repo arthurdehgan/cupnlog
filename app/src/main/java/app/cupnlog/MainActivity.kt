@@ -23,7 +23,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        forwardIncomingLink(intent)
+        if (savedInstanceState == null) {
+            forwardIncomingLink(intent)
+        }
         val app = application as CupnlogApplication
         setContent {
             // The shared view model, built from the application-held repository
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         forwardIncomingLink(intent)
     }
 

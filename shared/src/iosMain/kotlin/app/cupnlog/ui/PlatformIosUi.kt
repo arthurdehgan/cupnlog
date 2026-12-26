@@ -2,6 +2,7 @@
 
 package app.cupnlog.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,8 @@ import androidx.compose.ui.unit.dp
 import app.cupnlog.ui.components.CupnlogAppIconMark
 import platform.AVFAudio.AVAudioPlayer
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryAmbient
+import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
 import platform.Foundation.NSBundle
 import platform.UIKit.UIApplication
@@ -47,24 +49,33 @@ actual fun PlatformBackHandler(onBack: () -> Unit) = Unit
 /** AVAudioPlayer chime + UINotificationFeedbackGenerator haptic for step advances. */
 private class IosStepEffects : StepEffects {
 
-    private val player: AVAudioPlayer? = NSBundle.mainBundle
-        .URLForResource("step_ding", withExtension = "wav")
-        ?.let { url ->
-            AVAudioPlayer(contentsOfURL = url, error = null).apply {
-                volume = 0.55f
-                prepareToPlay()
-            }
-        }
+    private var player: AVAudioPlayer? = null
+    private var audioSessionActivated = false
 
     private val haptics = UINotificationFeedbackGenerator().apply {
         prepare()
     }
 
+    private fun ensurePlayer(): AVAudioPlayer? {
+        player?.let { return it }
+        val url = NSBundle.mainBundle.URLForResource("step_ding", withExtension = "wav")
+            ?: return null
+        return AVAudioPlayer(contentsOfURL = url, error = null).apply {
+            volume = 0.85f
+            prepareToPlay()
+        }.also { player = it }
+    }
+
     override fun playChime() {
-        val audio = player ?: return
+        val audio = ensurePlayer() ?: return
         val session = AVAudioSession.sharedInstance()
-        session.setCategory(AVAudioSessionCategoryAmbient, error = null)
+        session.setCategory(
+            AVAudioSessionCategoryPlayback,
+            withOptions = AVAudioSessionCategoryOptionMixWithOthers,
+            error = null,
+        )
         session.setActive(true, error = null)
+        audioSessionActivated = true
         audio.currentTime = 0.0
         audio.play()
     }
@@ -76,17 +87,30 @@ private class IosStepEffects : StepEffects {
 
     override fun dispose() {
         player?.stop()
+        player = null
+        if (audioSessionActivated) {
+            AVAudioSession.sharedInstance().setActive(false, error = null)
+            audioSessionActivated = false
+        }
     }
 }
 
 @Composable
 actual fun rememberStepEffects(): StepEffects = remember { IosStepEffects() }
 
+private var iosKeepScreenOnCount = 0
+
 @Composable
 actual fun PlatformKeepScreenOn() {
     DisposableEffect(Unit) {
+        iosKeepScreenOnCount += 1
         UIApplication.sharedApplication.idleTimerDisabled = true
-        onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+        onDispose {
+            iosKeepScreenOnCount = (iosKeepScreenOnCount - 1).coerceAtLeast(0)
+            if (iosKeepScreenOnCount == 0) {
+                UIApplication.sharedApplication.idleTimerDisabled = false
+            }
+        }
     }
 }
 
@@ -142,14 +166,16 @@ actual fun rememberPlatformVersionInfo(): Pair<String, String> = remember {
 actual fun PlatformCameraPreview(vm: CuppingViewModel) {
     // Gated off on iOS v1.0 (platformSupportsSetupSharing = false).
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 "QR scanning isn't available on iOS yet. Paste a code below to import it.",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

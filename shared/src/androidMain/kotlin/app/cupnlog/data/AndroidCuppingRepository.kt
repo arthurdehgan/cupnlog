@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val Context.cupnlogDataStore by preferencesDataStore(name = "cupnlog_store")
@@ -20,6 +21,7 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
 
     private val store = context.applicationContext.cupnlogDataStore
     private val historyKey = stringPreferencesKey("history_v1")
+    private val historyCorruptBackupKey = stringPreferencesKey("history_v1_corrupt_backup")
     private val soundKey = booleanPreferencesKey("sound_on_next_step")
     private val vibrateKey = booleanPreferencesKey("vibrate_on_next_step")
     private val scaQualityTermsKey = booleanPreferencesKey("sca_quality_terms")
@@ -28,29 +30,34 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
     private val myNameKey = stringPreferencesKey("my_name")
 
     /** All saved sessions, newest first. */
-    override val sessions: Flow<List<SavedSession>> = store.data.map { prefs ->
-        HistoryCodec.decode(prefs[historyKey])
-    }
+    override val sessions: Flow<List<SavedSession>> = store.data
+        .map { prefs -> prefs[historyKey] }
+        .distinctUntilChanged()
+        .map { raw -> HistoryCodec.decode(raw) }
 
     /** Whether a chime is played when the timer advances a step (on by default). */
-    override val soundOn: Flow<Boolean> = store.data.map { prefs -> prefs[soundKey] ?: true }
+    override val soundOn: Flow<Boolean> =
+        store.data.map { prefs -> prefs[soundKey] ?: true }.distinctUntilChanged()
 
     /** Whether the phone vibrates when the timer advances a step (off by default). */
-    override val vibrateOn: Flow<Boolean> = store.data.map { prefs -> prefs[vibrateKey] ?: false }
+    override val vibrateOn: Flow<Boolean> =
+        store.data.map { prefs -> prefs[vibrateKey] ?: false }.distinctUntilChanged()
 
     /** Whether detailed SCA quality wording is shown in pickers (off by default). */
     override val scaQualityTerms: Flow<Boolean> =
-        store.data.map { prefs -> prefs[scaQualityTermsKey] ?: false }
+        store.data.map { prefs -> prefs[scaQualityTermsKey] ?: false }.distinctUntilChanged()
 
     /** App appearance preference (system by default). */
     override val themeMode: Flow<ThemeMode> =
-        store.data.map { prefs -> ThemeMode.fromWireValue(prefs[themeModeKey]) }
+        store.data.map { prefs -> ThemeMode.fromWireValue(prefs[themeModeKey]) }.distinctUntilChanged()
 
     /** This device's stable participant id, empty until first generated. */
-    override val myId: Flow<String> = store.data.map { prefs -> prefs[myIdKey].orEmpty() }
+    override val myId: Flow<String> =
+        store.data.map { prefs -> prefs[myIdKey].orEmpty() }.distinctUntilChanged()
 
     /** This device's participant display name (decided lazily, editable in Settings). */
-    override val myName: Flow<String> = store.data.map { prefs -> prefs[myNameKey].orEmpty() }
+    override val myName: Flow<String> =
+        store.data.map { prefs -> prefs[myNameKey].orEmpty() }.distinctUntilChanged()
 
     override suspend fun setSoundOn(enabled: Boolean) {
         store.edit { prefs -> prefs[soundKey] = enabled }
@@ -89,7 +96,11 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
 
     override suspend fun save(session: SavedSession) {
         store.edit { prefs ->
-            val current = HistoryCodec.decode(prefs[historyKey])
+            val raw = prefs[historyKey]
+            val current = HistoryCodec.decodeOrNull(raw) ?: run {
+                if (!raw.isNullOrBlank()) prefs[historyCorruptBackupKey] = raw
+                emptyList()
+            }
             val updated = (listOf(session) + current.filterNot { it.id == session.id })
                 .sortedByDescending { it.createdAtMs }
             prefs[historyKey] = HistoryCodec.encode(updated)
@@ -98,8 +109,12 @@ class AndroidCuppingRepository(context: Context) : CuppingRepository {
 
     override suspend fun delete(sessionId: String) {
         store.edit { prefs ->
-            val current = HistoryCodec.decode(prefs[historyKey]).filterNot { it.id == sessionId }
-            prefs[historyKey] = HistoryCodec.encode(current)
+            val raw = prefs[historyKey]
+            val current = HistoryCodec.decodeOrNull(raw) ?: run {
+                if (!raw.isNullOrBlank()) prefs[historyCorruptBackupKey] = raw
+                emptyList()
+            }
+            prefs[historyKey] = HistoryCodec.encode(current.filterNot { it.id == sessionId })
         }
     }
 

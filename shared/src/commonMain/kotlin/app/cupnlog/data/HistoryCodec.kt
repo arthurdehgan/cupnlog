@@ -23,19 +23,31 @@ import kotlinx.serialization.json.put
  */
 internal object HistoryCodec {
 
-    fun decode(json: String?): List<SavedSession> {
+    fun decode(json: String?): List<SavedSession> = decodeOrNull(json) ?: emptyList()
+
+    /** Returns null when [json] is non-blank but cannot be parsed as a JSON array. */
+    fun decodeOrNull(json: String?): List<SavedSession>? {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
-            val array = Json.parseToJsonElement(json) as? JsonArray ?: return emptyList()
+            val array = Json.parseToJsonElement(json) as? JsonArray ?: return null
             array.mapNotNull { element ->
                 decodeSession(element as? JsonObject ?: return@mapNotNull null)
             }.sortedByDescending { it.createdAtMs }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
 
     fun encode(sessions: List<SavedSession>): String {
-        // Keep the stored history bounded so the preference stays small.
-        val array = JsonArray(sessions.take(MAX_STORED_SESSIONS).map { encodeSession(it) })
+        val bounded = if (sessions.size <= MAX_STORED_SESSIONS) {
+            sessions
+        } else {
+            val planned = sessions.filter { it.status == SessionStatus.PLANNED }
+                .take(MAX_STORED_SESSIONS)
+            val remaining = (MAX_STORED_SESSIONS - planned.size).coerceAtLeast(0)
+            val done = sessions.filter { it.status != SessionStatus.PLANNED }
+                .take(remaining)
+            (planned + done).sortedByDescending { it.createdAtMs }
+        }
+        val array = JsonArray(bounded.map { encodeSession(it) })
         return array.toString()
     }
 
@@ -48,7 +60,9 @@ internal object HistoryCodec {
         if (id.isBlank()) return null
         val cupSizeMl = obj.optInt("cupSizeMl", -1)
         val cupCount = obj.optInt("cupCount", -1)
-        if (cupSizeMl <= 0 || cupCount < 0) return null
+        if (cupSizeMl !in CuppingDraft.MIN_CUP_SIZE..CuppingDraft.MAX_CUP_SIZE) return null
+        if (cupCount !in 0..CuppingDraft.MAX_CUPS) return null
+        val blind = obj.optBoolean("blind", false)
         SavedSession(
             id = id,
             createdAtMs = obj.optLong("createdAt", 0L),
@@ -57,12 +71,13 @@ internal object HistoryCodec {
                 cupCount = cupCount,
                 coffees = decodeCoffees(obj),
                 sessionName = obj.optString("sessionName", ""),
+                blind = blind,
             ),
             status = when (obj.optString("status")) {
                 "planned" -> SessionStatus.PLANNED
                 else -> SessionStatus.DONE
             },
-            blind = obj.optBoolean("blind", false),
+            blind = blind,
             revealedAtMs = obj.optLong("revealedAt", 0L).takeIf { it > 0 },
             origin = when (obj.optString("origin")) {
                 "joined" -> SessionOrigin.JOINED
@@ -143,11 +158,11 @@ internal object HistoryCodec {
         return result
     }
 
-    /** In the history store explicit scores are optional; absent stays absent. */
+    /** In the history store explicit scores are optional; absent or out-of-range stays absent. */
     private fun JsonObject.optScore(key: String): Int? {
         val element = this[key] ?: return null
         if (element is JsonPrimitive && element.isString) return null
-        return (element as? JsonPrimitive)?.intOrNull
+        return (element as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..10 }
     }
 
     // ------------------------------------------------------------------
@@ -222,7 +237,7 @@ internal object HistoryCodec {
     // org.json-style tolerant accessors over JsonObject.
 
     private fun JsonObject.optString(key: String, default: String = ""): String =
-        (this[key] as? JsonPrimitive)?.content ?: default
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: default
 
     private fun JsonObject.optInt(key: String, default: Int): Int =
         (this[key] as? JsonPrimitive)?.intOrNull ?: default

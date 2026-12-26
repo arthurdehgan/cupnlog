@@ -17,10 +17,12 @@ import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.ShareCodec
 import app.cupnlog.data.ThemeMode
+import app.cupnlog.data.canDuplicateSetup
 import app.cupnlog.data.isRated
 import app.cupnlog.data.reveal
 import app.cupnlog.data.matchAndReveal
 import app.cupnlog.data.toCompleted
+import app.cupnlog.data.toDuplicateDraft
 import app.cupnlog.data.withDescriptors
 import app.cupnlog.data.withScore
 import app.cupnlog.data.withToggledDescriptor
@@ -28,6 +30,7 @@ import app.cupnlog.data.monotonicNowMs
 import app.cupnlog.data.nowEpochMs
 import app.cupnlog.data.randomUuidString
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,16 +40,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The app's destinations. Kept simple: one sealed interface plus a screen switch. */
 sealed interface Screen {
     data object Home : Screen
-    data object Setup : Screen
+    data class Setup(val returnTo: Screen = Screen.Home) : Screen
     data object LiveSession : Screen
     data object Ratings : Screen
     data class EditSavedRatings(val sessionId: String) : Screen
@@ -313,6 +321,16 @@ class CuppingViewModel(
      * edit persists in the background.
      */
     private val _myName = MutableStateFlow("")
+    private var myNameHydrated = false
+    private var myNamePersistJob: Job? = null
+
+    /** Serializes completion and post-Done rating writes so quick navigation cannot race or wipe scores. */
+    private val sessionWriteMutex = Mutex()
+    private var liveRunId = 0L
+    private var lastCompletedRun: Pair<Long, String>? = null
+    private var postDonePersistJob: Job? = null
+    private var startPlannedRunJob: Job? = null
+    private var selectPlannedSetupJob: Job? = null
 
     /** The display name the Settings field edits (synchronous, see [_myName]). */
     val myName: StateFlow<String> = _myName
@@ -335,13 +353,19 @@ class CuppingViewModel(
 
     /**
      * Sets the participant display name. The field-visible value applies
-     * synchronously — capped like the stored copy, but not trimmed: a live
-     * trim would swallow a trailing space mid-typing. The persisted copy is
-     * trimmed and written in the background.
+     * synchronously, capped like the stored copy, without live trimming so
+     * trailing spaces are preserved mid-typing. Persistence cancels superseded
+     * writes so rapid edits do not land out of order.
      */
     fun setMyName(name: String) {
-        _myName.value = name.take(CuppingRepository.MY_NAME_MAX_LENGTH)
-        viewModelScope.launch { repository.setMyName(name) }
+        myNameHydrated = true
+        val capped = name.take(CuppingRepository.MY_NAME_MAX_LENGTH)
+        _myName.value = capped
+        myNamePersistJob?.cancel()
+        myNamePersistJob = viewModelScope.launch {
+            delay(150)
+            repository.setMyName(capped)
+        }
     }
 
     /** Generates this device's stable rater id on first use (idempotent). */
@@ -349,15 +373,39 @@ class CuppingViewModel(
         viewModelScope.launch { repository.getOrCreateMyId() }
     }
 
+    /** Suspends until this device's stable rater id is available. */
+    suspend fun awaitMyId(): String = repository.getOrCreateMyId()
+
     init {
         // Load the persisted profile name once; afterwards the local flow is
         // authoritative (see _myName) so typing never waits on disk.
-        viewModelScope.launch { _myName.value = repository.myName.first() }
         viewModelScope.launch {
-            while (isActive) {
-                refreshElapsed()
-                delay(200)
+            val stored = repository.myName.first()
+            if (!myNameHydrated) {
+                _myName.value = stored
+                myNameHydrated = true
             }
+        }
+        // Only tick the 200 ms elapsed clock while a timed host session is actively running.
+        viewModelScope.launch {
+            _live
+                .map { session ->
+                    session != null && !session.isGuest && session.startedAtMs != null && !session.finished
+                }
+                .distinctUntilChanged()
+                .collectLatest { ticking ->
+                    if (!ticking) {
+                        val session = _live.value
+                        if (session == null || session.startedAtMs == null) {
+                            if (_elapsedMs.value != 0L) _elapsedMs.value = 0L
+                        }
+                        return@collectLatest
+                    }
+                    while (isActive) {
+                        refreshElapsed()
+                        delay(200)
+                    }
+                }
         }
         // Deep links land here from MainActivity (onCreate / onNewIntent), via
         // the application's pending-link holder. Everything routes through
@@ -508,7 +556,7 @@ class CuppingViewModel(
     /** Number of cups in the live plan, or 0 when no session is live. */
     private fun liveCupCount(): Int = _live.value?.plan?.cupCount ?: 0
 
-    /** Sets (or clears when null) one score field (1–10) for one cup; edits live in the VM only. */
+    /** Sets (or clears when null) one score field (1-10) for one cup; persists post-Done edits. */
     fun setCupRatingScore(cup: Int, field: RatingField, value: Int?) {
         if (cup !in 0 until liveCupCount()) return
         val bounded = value?.coerceIn(1, 10)
@@ -516,6 +564,7 @@ class CuppingViewModel(
             val updated = (current[cup] ?: CupRating(cup = cup, raterId = "")).withScore(field, bounded)
             if (updated.isRated) current + (cup to updated) else current - cup
         }
+        schedulePostDoneRatingsPersist()
     }
 
     /** Marks the optional blind-cup shuffle task in pre-cupping preparation. */
@@ -531,7 +580,7 @@ class CuppingViewModel(
         _ratingMode.value = mode
     }
 
-    /** Toggles one quality descriptor for [cup] and [field]; edits live in the VM only. */
+    /** Toggles one quality descriptor for [cup] and [field]; persists post-Done edits. */
     fun toggleCupDescriptor(cup: Int, field: RatingField, id: String) {
         if (cup !in 0 until liveCupCount()) return
         _myRatings.update { current ->
@@ -539,9 +588,10 @@ class CuppingViewModel(
                 .withToggledDescriptor(field, id)
             if (updated.isRated) current + (cup to updated) else current - cup
         }
+        schedulePostDoneRatingsPersist()
     }
 
-    /** Replaces the quality descriptors for [cup] and [field]; edits live in the VM only. */
+    /** Replaces the quality descriptors for [cup] and [field]; persists post-Done edits. */
     fun setCupDescriptors(cup: Int, field: RatingField, ids: List<String>) {
         if (cup !in 0 until liveCupCount()) return
         _myRatings.update { current ->
@@ -549,11 +599,23 @@ class CuppingViewModel(
                 .withDescriptors(field, ids)
             if (updated.isRated) current + (cup to updated) else current - cup
         }
+        schedulePostDoneRatingsPersist()
     }
 
     /** Drops a cup's rating entirely (back to "not rated"). */
     fun clearCupRating(cup: Int) {
         _myRatings.update { it - cup }
+        schedulePostDoneRatingsPersist()
+    }
+
+    private fun schedulePostDoneRatingsPersist() {
+        val session = _live.value ?: return
+        if (!session.finished) return
+        postDonePersistJob?.cancel()
+        postDonePersistJob = viewModelScope.launch {
+            delay(250)
+            persistMyRatingsIfFinished()
+        }
     }
 
     /** Opens the scorecard editor for this device's ratings on a completed saved session. */
@@ -605,23 +667,26 @@ class CuppingViewModel(
     /** Persists edited saved-session ratings for this device, keeping all other raters intact. */
     fun saveEditedRatings(sessionId: String) {
         val snapshot = _editingSavedRatings.value
+        val nameSnapshot = currentAuthoritativeName()
         _editingSavedRatings.value = emptyMap()
         _screen.value = Screen.SessionDetail(sessionId)
         viewModelScope.launch {
-            val saved = repository.sessions.first().firstOrNull { it.id == sessionId }
-                ?: return@launch
-            val id = repository.getOrCreateMyId()
-            val name = repository.myName.first()
-            val mine = snapshot
-                .filterKeys { it in 0 until saved.plan.cupCount }
-                .entries.sortedBy { it.key }
-                .map { (cup, rating) -> rating.copy(cup = cup, raterId = id, rater = name) }
-                .filter { it.isRated }
-            val merged = saved.ratings
-                .filterNot { it.raterId == id }
-                .plus(mine)
-                .sortedBy { it.cup }
-            repository.save(saved.copy(ratings = merged))
+            sessionWriteMutex.withLock {
+                val saved = repository.sessions.first().firstOrNull { it.id == sessionId }
+                    ?: return@withLock
+                val id = repository.getOrCreateMyId()
+                val name = nameSnapshot ?: repository.myName.first()
+                val mine = snapshot
+                    .filterKeys { it in 0 until saved.plan.cupCount }
+                    .entries.sortedBy { it.key }
+                    .map { (cup, rating) -> rating.copy(cup = cup, raterId = id, rater = name) }
+                    .filter { it.isRated }
+                val merged = saved.ratings
+                    .filterNot { it.raterId == id }
+                    .plus(mine)
+                    .sortedBy { it.cup }
+                repository.save(saved.copy(ratings = merged))
+            }
         }
     }
 
@@ -701,7 +766,7 @@ class CuppingViewModel(
     fun openSetup() {
         editingPlannedSessionId = null
         _draft.value = CuppingDraft()
-        _screen.value = Screen.Setup
+        _screen.value = Screen.Setup()
     }
 
     fun openHistory() {
@@ -729,6 +794,7 @@ class CuppingViewModel(
 
     /** "Join a cupping" on Home: in-app scanner, paste-code fallback below it. */
     fun openScanner(returnTo: Screen? = null) {
+        _scanHint.value = null
         _screen.value = Screen.Scanner(returnTo)
     }
 
@@ -761,8 +827,8 @@ class CuppingViewModel(
     fun handleBack(): Boolean {
         return when (val current = _screen.value) {
             Screen.Home -> false
-            Screen.Setup -> {
-                _screen.value = Screen.Home
+            is Screen.Setup -> {
+                _screen.value = current.returnTo
                 true
             }
             Screen.LiveSession -> {
@@ -858,10 +924,11 @@ class CuppingViewModel(
     // ------------------------------------------------------------------
 
     /** Enters the pre-pour Preparation screen for the current draft. */
-    fun startLiveSession(returnTo: Screen = Screen.Setup) {
+    fun startLiveSession(returnTo: Screen = (_screen.value as? Screen.Setup) ?: Screen.Setup()) {
         val current = _live.value
         val plannedId = editingPlannedSessionId
         if (current == null || current.startedAtMs == null) {
+            liveRunId += 1
             _live.value = LiveSession(
                 plan = _draft.value.toPlan(),
                 // Run started from an edited planned row: Done converts that row in place.
@@ -892,9 +959,10 @@ class CuppingViewModel(
         // Quick-start has no saved setup behind it, ever; a stale unstarted
         // run left over from earlier navigation is replaced, not resurrected.
         if (current == null || current.startedAtMs == null) {
+            liveRunId += 1
             _live.value = LiveSession(
                 plan = CuppingPlan(
-                    cupSizeMl = _draft.value.cupSizeMl,
+                    cupSizeMl = CuppingDraft.DEFAULT_CUP_SIZE,
                     cupCount = 0,
                     coffees = emptyList(),
                 ),
@@ -912,8 +980,10 @@ class CuppingViewModel(
 
     /** Advances the timeline to the start of the next step. */
     fun skipStep() {
-        if (_live.value?.isGuest == true) return
-        val elapsedMs = _elapsedMs.value
+        val session = _live.value ?: return
+        if (session.isGuest || session.finished) return
+        val startedAt = session.startedAtMs ?: return
+        val elapsedMs = (monotonicNowMs() - startedAt + session.extraOffsetMs).coerceAtLeast(0L)
         val current = CuppingTimeline.stepAt(elapsedMs / 1000)
         val next = CuppingTimeline.nextStep(current) ?: return
         val targetMs = next.startSec * 1000
@@ -923,6 +993,9 @@ class CuppingViewModel(
         // The chime is reserved for timer-driven advances; account for the skipped
         // step here so the ticker stays silent about it.
         announcedStepStartSec = next.startSec
+        if (next.isLast) {
+            onCuppingComplete()
+        }
     }
 
     /** Advances a guest cupping to the next guided stage, or finishes on the final stage. */
@@ -954,68 +1027,93 @@ class CuppingViewModel(
     }
 
     /** Saves the session exactly once when the "Done" step becomes current.
-     *  Called from the ViewModel's ticker (via [refreshElapsed]) so the save
-     *  happens no matter which session screen is on top. */
+     *  Snapshots all live state synchronously before launching so leaving the
+     *  session quickly cannot clear ratings before the write lands. */
     fun onCuppingComplete() {
         val session = _live.value ?: return
         if (session.finished) return
         _live.update { it?.copy(finished = true) }
+        val runId = liveRunId
+        val planSnapshot = session.plan
         val plannedId = session.plannedSessionId
+        val ratingsSnapshot = _myRatings.value
+        val nameSnapshot = currentAuthoritativeName()
         viewModelScope.launch {
-            val myId = repository.getOrCreateMyId()
-            val myName = repository.myName.first()
-            val ratings = sessionRatings(myId, myName)
-            // Done with a saved setup behind the run: convert that planned row
-            // in place (same id, same createdAt, status → done). If the row was
-            // deleted meanwhile, fall back to a fresh history row.
-            val planned = plannedId?.let { id ->
-                repository.sessions.first()
-                    .firstOrNull { it.id == id && it.status == SessionStatus.PLANNED }
+            sessionWriteMutex.withLock {
+                val myId = repository.getOrCreateMyId()
+                val myName = nameSnapshot ?: repository.myName.first()
+                val ratings = mapRatingsSnapshot(ratingsSnapshot, planSnapshot.cupCount, myId, myName)
+                // Done with a saved setup behind the run: convert that planned row
+                // in place (same id, same createdAt, status -> done). If the row was
+                // deleted meanwhile, fall back to a fresh history row.
+                val planned = plannedId?.let { id ->
+                    repository.sessions.first()
+                        .firstOrNull { it.id == id && it.status == SessionStatus.PLANNED }
+                }
+                val saved = planned?.toCompleted(planSnapshot, ratings)
+                    ?: SavedSession(
+                        id = randomUuidString(),
+                        createdAtMs = nowEpochMs(),
+                        plan = planSnapshot,
+                        blind = planSnapshot.blind,
+                        ratings = ratings,
+                    )
+                repository.save(saved)
+                lastCompletedRun = runId to saved.id
+                if (liveRunId == runId) {
+                    _live.update { it?.copy(savedSessionId = saved.id) }
+                }
             }
-            val saved = planned?.toCompleted(session.plan, ratings)
-                ?: SavedSession(
-                    id = randomUuidString(),
-                    createdAtMs = nowEpochMs(),
-                    plan = session.plan,
-                    blind = session.plan.blind,
-                    ratings = ratings,
-                )
-            repository.save(saved)
-            // Remember the saved row so the Finished screen and the Ratings-exit
-            // persist can target it.
-            _live.update { it?.copy(savedSessionId = saved.id) }
         }
     }
 
-    /** Maps the VM-held ratings into history entries for this device's rater,
-     *  ordered by cup position and bounded to the live plan's cup count. */
-    private fun sessionRatings(raterId: String, rater: String): List<CupRating> =
-        _myRatings.value
-            .filterKeys { it in 0 until liveCupCount() }
+    private fun currentAuthoritativeName(): String? =
+        if (myNameHydrated) _myName.value.trim() else null
+
+    /** Maps a synchronous snapshot of VM-held ratings into history entries for this rater. */
+    private fun mapRatingsSnapshot(
+        snapshot: Map<Int, CupRating>,
+        cupCount: Int,
+        raterId: String,
+        rater: String,
+    ): List<CupRating> =
+        snapshot
+            .filterKeys { it in 0 until cupCount }
             .entries.sortedBy { it.key }
             .map { (cup, rating) -> rating.copy(cup = cup, raterId = raterId, rater = rater) }
+            .filter { it.isRated }
 
     /**
-     * Ratings-screen exit after Done already saved: writes the VM-held edits
-     * into the saved row, replacing this device's previous entries per
-     * raterId (idempotent; the same replace-per-rater rule the QR merge uses).
-     * No-op while the session is still running: there, Done does the writing.
+     * Persists VM-held rating edits into the saved row once the session is
+     * finished, replacing this device's previous entries per raterId.
+     * Snapshots synchronously and serializes behind [onCuppingComplete].
      */
     private fun persistMyRatingsIfFinished() {
         val session = _live.value ?: return
         if (!session.finished) return
-        val savedId = session.savedSessionId ?: return
+        postDonePersistJob?.cancel()
+        val runId = liveRunId
+        val cupCount = session.plan.cupCount
+        val ratingsSnapshot = _myRatings.value
+        val nameSnapshot = currentAuthoritativeName()
+        val knownSavedId = session.savedSessionId
         viewModelScope.launch {
-            val myId = repository.getOrCreateMyId()
-            val myName = repository.myName.first()
-            val mine = sessionRatings(myId, myName)
-            val saved = repository.sessions.first().firstOrNull { it.id == savedId }
-                ?: return@launch
-            val merged = saved.ratings
-                .filterNot { it.raterId == myId }
-                .plus(mine)
-                .sortedBy { it.cup }
-            repository.save(saved.copy(ratings = merged))
+            sessionWriteMutex.withLock {
+                val savedId = knownSavedId
+                    ?: _live.value?.takeIf { liveRunId == runId }?.savedSessionId
+                    ?: lastCompletedRun?.takeIf { it.first == runId }?.second
+                    ?: return@withLock
+                val myId = repository.getOrCreateMyId()
+                val myName = nameSnapshot ?: repository.myName.first()
+                val mine = mapRatingsSnapshot(ratingsSnapshot, cupCount, myId, myName)
+                val saved = repository.sessions.first().firstOrNull { it.id == savedId }
+                    ?: return@withLock
+                val merged = saved.ratings
+                    .filterNot { it.raterId == myId }
+                    .plus(mine)
+                    .sortedBy { it.cup }
+                repository.save(saved.copy(ratings = merged))
+            }
         }
     }
 
@@ -1063,12 +1161,17 @@ class CuppingViewModel(
     private val _incoming = MutableStateFlow<IncomingShare?>(null)
     val incoming: StateFlow<IncomingShare?> = _incoming.asStateFlow()
 
+    private data class QueuedIncoming(
+        val share: IncomingShare,
+        val returnTo: Screen?,
+    )
+
+    private val incomingQueue = ArrayDeque<QueuedIncoming>()
+
     /**
-     * An import recognized while a live session was on screen. Never replaces
-     * the live session: a dialog offers to open it now or after the session
-     * ([popQueuedIncoming] surfaces it when the session surface is left).
-     * The prompt has its own visibility flag: "not now" closes the dialog
-     * while the payload stays queued for the session's end.
+     * Head of the multi-item queue of imports recognized during an active live
+     * session. Never replaces an active timer; [popQueuedIncoming] surfaces
+     * queued items once the session ends or is discarded.
      */
     private val _queuedIncoming = MutableStateFlow<IncomingShare?>(null)
     val queuedIncoming: StateFlow<IncomingShare?> = _queuedIncoming.asStateFlow()
@@ -1076,7 +1179,7 @@ class CuppingViewModel(
     private val _showQueuedDialog = MutableStateFlow(false)
     val showQueuedDialog: StateFlow<Boolean> = _showQueuedDialog.asStateFlow()
 
-    /** A last scanned code that wasn't a CofCup share (plain hint on the scanner). */
+    /** A last scanned code that wasn't a Cup 'n Log share (plain hint on the scanner). */
     private val _scanHint = MutableStateFlow<String?>(null)
     val scanHint: StateFlow<String?> = _scanHint.asStateFlow()
 
@@ -1085,13 +1188,10 @@ class CuppingViewModel(
 
     /**
      * The one entry point for every incoming form (deep link, scanner, paste).
-     * Recognized payloads route to the confirm preview, or queue with a
-     * prompt when a live session is on screen (never replacing the timer).
-     * Non-CofCup codes are ignored (they only ever reach here from the
-     * scanner/paste, where the plain hint is shown in place).
-     *
-     * @return true when the text was recognized as a CofCup payload (valid
-     *   or carrying a CofCup-specific error), false to keep scanning.
+     * Recognized payloads route to the confirm preview, or queue with a prompt
+     * when an unfinished live session is on screen (never replacing the timer).
+     * Finished sessions and exchange screens (Collect/Send/Scanner) open the
+     * confirm preview directly so QR fallbacks are never trapped behind a prompt.
      */
     fun handleIncoming(text: String): Boolean {
         val share: IncomingShare = when (val result = ShareCodec.decode(text)) {
@@ -1107,19 +1207,24 @@ class CuppingViewModel(
             }
         }
         _scanHint.value = null
-        if (_live.value != null) {
-            _queuedIncoming.value = share
+        val from = _screen.value
+        val returnTo = when (from) {
+            is Screen.Scanner -> from.returnTo
+            is Screen.ImportPreview -> null
+            else -> from
+        }
+        val liveSession = _live.value
+        val shouldQueue = liveSession != null && !liveSession.finished && when (from) {
+            Screen.LiveSession, Screen.Ratings -> true
+            is Screen.Settings -> from.returnTo == Screen.LiveSession || from.returnTo == Screen.Ratings
+            is Screen.ShareSetup -> from.returnTo == Screen.LiveSession
+            else -> false
+        }
+        if (shouldQueue) {
+            incomingQueue.addLast(QueuedIncoming(share = share, returnTo = returnTo))
+            _queuedIncoming.value = incomingQueue.firstOrNull()?.share
             _showQueuedDialog.value = true
         } else {
-            // A scanner opened from the collect screen keeps that screen as the
-            // preview's returnTo, so confirming a scanned payload lands back on
-            // the collect flow instead of the scanner.
-            val from = _screen.value
-            val returnTo = when (from) {
-                is Screen.Scanner -> from.returnTo
-                is Screen.ImportPreview -> null
-                else -> from
-            }
             showIncoming(share, returnTo = returnTo)
         }
         return true
@@ -1133,10 +1238,10 @@ class CuppingViewModel(
 
     /** Dialog action "Open now" on a queued import. */
     fun openQueuedIncoming() {
-        val queued = _queuedIncoming.value ?: return
-        _queuedIncoming.value = null
+        val queued = incomingQueue.removeFirstOrNull() ?: return
+        _queuedIncoming.value = incomingQueue.firstOrNull()?.share
         _showQueuedDialog.value = false
-        showIncoming(queued, returnTo = Screen.LiveSession)
+        showIncoming(queued.share, returnTo = queued.returnTo ?: Screen.LiveSession)
     }
 
     /** Dialog action "After this session": the import stays queued. */
@@ -1146,61 +1251,66 @@ class CuppingViewModel(
 
     /**
      * Called when the live-session surface is left (discard, or Home/History
-     * after a finished session): a queued import now shows its confirm
-     * preview, exactly as the prompt promised.
+     * after a finished session): surfaces the next queued import, preserving
+     * any remaining items in the queue.
      */
     private fun popQueuedIncoming() {
-        val queued = _queuedIncoming.value ?: return
-        _queuedIncoming.value = null
-        showIncoming(queued, returnTo = Screen.Home)
+        val queued = incomingQueue.removeFirstOrNull() ?: return
+        _queuedIncoming.value = incomingQueue.firstOrNull()?.share
+        _showQueuedDialog.value = false
+        showIncoming(queued.share, returnTo = Screen.Home)
     }
 
     /**
      * Confirm on the import preview: saves the setup as a `planned` / `joined`
      * row of its own (own UUID in `id`, the host's id in `sessionRef`).
-     * Blind payloads carry full identities (2026-11-13 decision), so the
-     * host can later include them in a confirmed group-results reveal; the
-     * joined copy can identify locally after cupping or accept the host's
-     * confirmed group-results reveal. Re-joining the same host session replaces
-     * the previous joined PLANNED copy (idempotent, keyed on `sessionRef` +
-     * `status=planned`).
+     * Reconciles `_live` explicitly when routing away to Home or SessionDetail
+     * so no orphaned live session remains active in the background.
      */
     fun confirmImport() {
         val incoming = _incoming.value ?: return
+        val returnTo = (_screen.value as? Screen.ImportPreview)?.returnTo
         viewModelScope.launch {
             when (incoming) {
                 is IncomingShare.Setup -> {
                     saveSetupRow(incoming.setup)
                     _incoming.value = null
+                    if (_live.value != null) resetLiveSession()
                     _screen.value = Screen.Home
+                    popQueuedIncoming()
                 }
 
                 is IncomingShare.Ratings -> {
                     mergeIncomingRatings(incoming.ratings)
                     _incoming.value = null
-                    _screen.value = (_screen.value as? Screen.ImportPreview)?.returnTo ?: Screen.Home
+                    val dest = returnTo ?: Screen.Home
+                    if (dest == Screen.Home && _live.value != null) resetLiveSession()
+                    _screen.value = dest
+                    if (dest == Screen.Home) popQueuedIncoming()
                 }
 
                 is IncomingShare.GroupResults -> {
-                    // The preview only offers Add when the matching local row
-                    // exists, so resolve it before the merge write.
                     val hostId = incoming.results.hostSessionId
                     val localId = repository.sessions.first().firstOrNull {
                         it.id == hostId || it.sessionRef == hostId
                     }?.id
                     mergeGroupResults(incoming.results)
                     _incoming.value = null
-                    // Done: land on the affected session so the merged
-                    // comparison is the confirmation. The generic returnTo
-                    // would drop a guest back on the send screen (or Home),
-                    // which reads as "nothing happened".
-                    _screen.value = localId?.let { Screen.SessionDetail(it) }
-                        ?: (_screen.value as? Screen.ImportPreview)?.returnTo ?: Screen.Home
+                    val dest = localId?.let { Screen.SessionDetail(it) }
+                        ?: returnTo ?: Screen.Home
+                    if ((dest is Screen.SessionDetail || dest == Screen.Home) && _live.value != null) {
+                        resetLiveSession()
+                    }
+                    _screen.value = dest
+                    if (dest == Screen.Home) popQueuedIncoming()
                 }
 
                 is IncomingShare.Error -> {
                     _incoming.value = null
-                    _screen.value = (_screen.value as? Screen.ImportPreview)?.returnTo ?: Screen.Home
+                    val dest = returnTo ?: Screen.Home
+                    if (dest == Screen.Home && _live.value != null) resetLiveSession()
+                    _screen.value = dest
+                    if (dest == Screen.Home) popQueuedIncoming()
                 }
             }
         }
@@ -1415,15 +1525,15 @@ class CuppingViewModel(
 
     /**
      * "Share setup" from the pre-pour Preparation screen. When running an
-     * existing saved setup, shares that id directly without duplicating it;
-     * otherwise persists the draft as a planned row and links it to the
-     * unstarted live session (preserving dry-aroma and shuffle preparation) so
-     * Done converts that shared row in place.
+     * existing saved setup with no pending edits, shares that id directly;
+     * when editing a planned setup or starting from an unsaved draft, persists
+     * the current draft first so edits (such as toggling blind mode) are never
+     * omitted from the shared QR.
      */
     fun shareSetupFromPreparation() {
         val live = _live.value ?: return
         val existingId = live.plannedSessionId
-        if (existingId != null) {
+        if (existingId != null && editingPlannedSessionId != existingId) {
             _screen.value = Screen.ShareSetup(sessionId = existingId, returnTo = Screen.LiveSession)
             return
         }
@@ -1444,11 +1554,12 @@ class CuppingViewModel(
     /** Tap on a Home saved-setup chip (or "Run this setup" on the detail):
      *  loads the planned plan into the draft and opens the pre-pour Preparation screen. */
     fun startPlannedRun(sessionId: String, backTo: Screen = Screen.Home) {
-        if (_live.value != null) return
-        viewModelScope.launch {
+        if (_live.value != null || startPlannedRunJob?.isActive == true) return
+        startPlannedRunJob = viewModelScope.launch {
             val session = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
                 ?: return@launch
+            if (_live.value != null) return@launch
             val draft = CuppingDraft(
                 cupSizeMl = session.plan.cupSizeMl,
                 cupCount = session.plan.cupCount,
@@ -1458,6 +1569,7 @@ class CuppingViewModel(
             )
             _draft.value = draft
             editingPlannedSessionId = null
+            liveRunId += 1
             _live.value = LiveSession(
                 plan = draft.toPlan(),
                 origin = session.origin,
@@ -1486,13 +1598,14 @@ class CuppingViewModel(
     fun selectPlannedSetupForLive(sessionId: String) {
         val session = _live.value ?: return
         if (session.startedAtMs != null || session.finished) return
-        // Remember the session as it was before the first pick, so a later
-        // tap on the selected chip can restore it exactly.
-        if (liveBeforeSelection == null) liveBeforeSelection = session to _draft.value
-        viewModelScope.launch {
+        selectPlannedSetupJob?.cancel()
+        selectPlannedSetupJob = viewModelScope.launch {
             val planned = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
                 ?: return@launch
+            val currentLive = _live.value ?: return@launch
+            if (currentLive.startedAtMs != null || currentLive.finished) return@launch
+            if (liveBeforeSelection == null) liveBeforeSelection = currentLive to _draft.value
             // Normalize through the draft/toPlan contract (coffees = take(cupCount)).
             val plan = CuppingDraft(
                 cupSizeMl = planned.plan.cupSizeMl,
@@ -1535,6 +1648,7 @@ class CuppingViewModel(
         val (restoredSession, restoredDraft) = liveBeforeSelection ?: return
         val current = _live.value ?: return
         if (current.startedAtMs != null || current.finished) return
+        selectPlannedSetupJob?.cancel()
         _live.value = restoredSession
         _draft.value = restoredDraft
         liveBeforeSelection = null
@@ -1542,12 +1656,17 @@ class CuppingViewModel(
         _myRatings.value = emptyMap()
     }
 
-    /** Chip overflow "Edit": loads the planned plan into the draft and opens
-     *  Setup, remembering the row so [saveSetup] overwrites it. */
+    /** Chip overflow "Edit": loads an own planned plan into the draft and opens
+     *  Setup, remembering the row so [saveSetup] overwrites it. Joined rows are
+     *  blocked so blind coffee identities cannot be exposed. */
     fun editPlannedSetup(sessionId: String) {
         viewModelScope.launch {
             val session = repository.sessions.first()
-                .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
+                .firstOrNull {
+                    it.id == sessionId &&
+                        it.status == SessionStatus.PLANNED &&
+                        it.origin == SessionOrigin.OWN
+                }
                 ?: return@launch
             val defaults = CupColors.defaultCoffees()
             val paddedCoffees = List(CuppingDraft.MAX_CUPS) { index ->
@@ -1561,7 +1680,20 @@ class CuppingViewModel(
                 blind = session.blind,
             )
             editingPlannedSessionId = sessionId
-            _screen.value = Screen.Setup
+            _screen.value = Screen.Setup()
+        }
+    }
+
+    /** Copies an existing setup into a fresh draft and opens Setup without
+     *  binding [editingPlannedSessionId], so saving creates a new setup row. */
+    fun duplicateSetup(sessionId: String, returnTo: Screen = Screen.Home) {
+        viewModelScope.launch {
+            val session = repository.sessions.first()
+                .firstOrNull { it.id == sessionId && it.canDuplicateSetup() }
+                ?: return@launch
+            _draft.value = session.toDuplicateDraft()
+            editingPlannedSessionId = null
+            _screen.value = Screen.Setup(returnTo = returnTo)
         }
     }
 
@@ -1570,6 +1702,9 @@ class CuppingViewModel(
     // ------------------------------------------------------------------
 
     private fun resetLiveSession() {
+        postDonePersistJob?.cancel()
+        selectPlannedSetupJob?.cancel()
+        liveRunId += 1
         _live.value = null
         _elapsedMs.value = 0
         _showLeaveDialog.value = false

@@ -87,6 +87,7 @@ object ShareCodec {
     private const val MAX_CUPS = CuppingDraft.MAX_CUPS           // 8
     private const val MIN_SCORE = 1
     private const val MAX_SCORE = 10
+    private const val MAX_RATERS = 64
 
     /** Compressed payload longer than this is refused before decoding. */
     private const val MAX_ENCODED_CHARS = 16_384
@@ -163,11 +164,11 @@ object ShareCodec {
 
     /** Friendly one-line reasons a payload was refused; shown on the preview. */
     enum class ShareError(val message: String) {
-        NOT_A_COFCUP_CODE("That code isn't a CofCup share."),
-        UNSUPPORTED_VERSION("This code comes from a newer version of CofCup. Update the app and try again."),
-        UNKNOWN_KIND("This code isn't a shareable CofCup item."),
+        NOT_A_COFCUP_CODE("That code isn't a Cup 'n Log share."),
+        UNSUPPORTED_VERSION("This code comes from a newer version of Cup 'n Log. Update the app and try again."),
+        UNKNOWN_KIND("This code isn't a shareable Cup 'n Log item."),
         MALFORMED("This code is damaged or incomplete. Ask for a fresh one."),
-        INVALID_DATA("This code holds values CofCup doesn't accept."),
+        INVALID_DATA("This code holds values Cup 'n Log doesn't accept."),
         DIFFERENT_EVENT("These results are for a different cupping."),
         TOO_LARGE("This code is too large to scan reliably. Ask the host to share it as text."),
     }
@@ -344,43 +345,67 @@ object ShareCodec {
      * Unknown hosts/paths are rejected before any payload processing.
      */
     private fun extractPayload(raw: String): String {
-        val text = raw.trim()
-        if (text.isEmpty()) throw ShareException(ShareError.NOT_A_COFCUP_CODE)
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) throw ShareException(ShareError.NOT_A_COFCUP_CODE)
+
+        // Allow pasted chat messages that wrap an App Link or custom-scheme URI.
+        val text = EMBEDDED_URL.find(trimmed)?.value?.trimEnd('.', ',', ';', ')', ']', '>', '!', '?')
+            ?: trimmed
+
+        val withoutFragment = text.substringBefore('#')
 
         // The https App Link.
-        val scheme = text.substringBefore("://", missingDelimiterValue = "").lowercase()
+        val scheme = withoutFragment.substringBefore("://", missingDelimiterValue = "").lowercase()
         if (scheme == "https" || scheme == "http") {
-            val host = text.removePrefix("$scheme://").substringBefore('/').substringBefore(':').lowercase()
-            val path = text.removePrefix("$scheme://").substringAfter('/', "").substringBefore('?')
+            val withoutScheme = withoutFragment.removePrefix(withoutFragment.substringBefore("://") + "://")
+            val host = withoutScheme.substringBefore('/').substringBefore(':').lowercase()
+            val path = withoutScheme.substringAfter('/', "").substringBefore('?')
             if (host != APP_LINK_HOST || path.trimEnd('/') != APP_LINK_PATH.trimStart('/')) {
                 throw ShareException(ShareError.NOT_A_COFCUP_CODE)
             }
-            return queryValue(text.substringAfter('?', ""), "d")
+            val query = withoutFragment.substringAfter('?', "")
+            validateQueryVersion(query)
+            return queryValue(query, "d")
                 ?: throw ShareException(ShareError.NOT_A_COFCUP_CODE)
         }
 
         // The custom scheme.
-        if (text.startsWith(CUSTOM_SCHEME, ignoreCase = true)) {
-            return queryValue(text.substringAfter('?', ""), "d")
+        if (withoutFragment.startsWith(CUSTOM_SCHEME, ignoreCase = true)) {
+            val query = withoutFragment.substringAfter('?', "")
+            validateQueryVersion(query)
+            return queryValue(query, "d")
                 ?: throw ShareException(ShareError.NOT_A_COFCUP_CODE)
         }
 
         // The bare payload: optionally prefixed "d=", then pure base64url.
-        val candidate = if (text.startsWith("d=")) text.removePrefix("d=") else text
+        val candidate = if (withoutFragment.startsWith("d=")) {
+            withoutFragment.removePrefix("d=")
+        } else {
+            withoutFragment
+        }
         if (candidate.length >= 8 && BASE64URL_ONLY.matches(candidate)) return candidate
 
         throw ShareException(ShareError.NOT_A_COFCUP_CODE)
     }
 
+    private fun validateQueryVersion(query: String) {
+        val vParam = queryValue(query, "v") ?: return
+        if (vParam.toIntOrNull() != VERSION) {
+            throw ShareException(ShareError.UNSUPPORTED_VERSION)
+        }
+    }
+
     /** `v=1&d=…`: split on '&'/'='; values carry no reserved characters. */
     private fun queryValue(query: String, key: String): String? =
-        query.split('&')
+        query.substringBefore('#')
+            .split('&')
             .mapNotNull { part ->
                 val i = part.indexOf('=')
                 if (i <= 0) null else part.substring(0, i) to part.substring(i + 1)
             }
             .toMap()[key]
 
+    private val EMBEDDED_URL = Regex("""(?:https?://|cofcup://)\S+""", RegexOption.IGNORE_CASE)
     private val BASE64URL_ONLY = Regex("^[A-Za-z0-9_-]+$")
 
     /** Inflates and validates the JSON envelope, dispatching on `kind`. */
@@ -446,14 +471,22 @@ object ShareCodec {
         )
     }
 
-    /** Per-coffee bounds: array length == cup count, caps on name/label, Int color. */
+    /** Per-coffee bounds: array length == cup count, unique non-blank labels, caps on name/label, Int color. */
     private fun decodeCoffees(coffees: JsonArray?, cupCount: Int): List<CoffeeEntry> {
         if (coffees == null || coffees.size != cupCount) {
             throw ShareException(ShareError.INVALID_DATA)
         }
-        return List(cupCount) { index ->
+        val entries = List(cupCount) { index ->
             decodeCoffeeEntry(coffees[index] as? JsonObject ?: throw ShareException(ShareError.INVALID_DATA))
         }
+        val seenLabels = HashSet<String>()
+        for (entry in entries) {
+            val key = entry.label.lowercase()
+            if (key.isNotEmpty() && !seenLabels.add(key)) {
+                throw ShareException(ShareError.INVALID_DATA)
+            }
+        }
+        return entries
     }
 
     private fun decodeCoffeeEntry(entry: JsonObject): CoffeeEntry {
@@ -506,33 +539,38 @@ object ShareCodec {
         val sid = requireSid(json)
         val revealed = json.optBoolean("revealed", false)
 
-        val ratings = ArrayList<CupRating>()
+        val deduped = LinkedHashMap<Pair<String, Int>, CupRating>()
         val raters = json.optArray("raters")
         if (raters != null) {
+            if (raters.size > MAX_RATERS) throw ShareException(ShareError.INVALID_DATA)
             for (element in raters) {
-                val rater = element as? JsonObject ?: continue
+                val rater = element as? JsonObject
+                    ?: throw ShareException(ShareError.INVALID_DATA)
                 val raterId = rater.optString("id").trim()
-                if (raterId.isEmpty() || raterId.length > RATER_ID_MAX) continue
+                if (raterId.isEmpty() || raterId.length > RATER_ID_MAX) {
+                    throw ShareException(ShareError.INVALID_DATA)
+                }
                 val raterName = rater.optString("rn").trim().take(RATER_NAME_MAX)
-                ratings.addAll(
-                    decodeRatingEntries(rater.optArray("rs"), raterId, raterName),
-                )
+                for (entry in decodeRatingEntries(rater.optArray("rs"), raterId, raterName)) {
+                    deduped[raterId to entry.cup] = entry
+                }
             }
         }
 
         val revealCoffees = if (revealed) decodeRevealCoffees(json.optArray("co")) else null
+        val effectiveRevealed = revealed && !revealCoffees.isNullOrEmpty()
         return SharedGroupResults(
             hostSessionId = sid,
-            ratings = ratings,
-            revealCoffees = revealCoffees,
-            revealed = revealed,
+            ratings = deduped.values.toList(),
+            revealCoffees = if (effectiveRevealed) revealCoffees else null,
+            revealed = effectiveRevealed,
         )
     }
 
     /** Reveal identities: an array (position order) with per-entry caps. */
     private fun decodeRevealCoffees(coffees: JsonArray?): List<CoffeeEntry>? {
         if (coffees == null) return null
-        if (coffees.size > MAX_CUPS) throw ShareException(ShareError.INVALID_DATA)
+        if (coffees.isEmpty() || coffees.size > MAX_CUPS) throw ShareException(ShareError.INVALID_DATA)
         return List(coffees.size) { index ->
             decodeCoffeeEntry(coffees[index] as? JsonObject ?: throw ShareException(ShareError.INVALID_DATA))
         }
@@ -541,9 +579,9 @@ object ShareCodec {
     /**
      * Decodes one rater's score & descriptor entries. Tolerant granularity: a
      * malformed entry (bad cup index) is skipped, not the whole payload; a
-     * present score outside 1–10 is dropped to null; unknown/invalid descriptor
+     * present score outside 1-10 is dropped to null; unknown/invalid descriptor
      * IDs are dropped and per-field lists are capped at [SensoryLexicon.MAX_DESCRIPTORS_PER_FIELD].
-     * The rater identity is stamped on every entry.
+     * Duplicate entries for the same cup keep the latest value.
      */
     private fun decodeRatingEntries(
         rs: JsonArray?,
@@ -551,29 +589,27 @@ object ShareCodec {
         raterName: String,
     ): List<CupRating> {
         if (rs == null) return emptyList()
-        val out = ArrayList<CupRating>(rs.size)
+        val byCup = LinkedHashMap<Int, CupRating>(rs.size)
         for (element in rs) {
             val entry = element as? JsonObject ?: continue
             val cup = entry.optInt("c", -1)
             if (cup !in 0 until MAX_CUPS) continue
-            out.add(
-                CupRating(
-                    cup = cup,
-                    raterId = raterId,
-                    rater = raterName,
-                    dryAroma = entry.optScoreOrNull("da"),
-                    aroma = entry.optScoreOrNull("ar"),
-                    flavor = entry.optScoreOrNull("f"),
-                    acidity = entry.optScoreOrNull("a"),
-                    sweetness = entry.optScoreOrNull("sw"),
-                    mouthfeel = entry.optScoreOrNull("m"),
-                    aftertaste = entry.optScoreOrNull("at"),
-                    overall = entry.optScoreOrNull("o"),
-                    descriptors = decodeDescriptors(entry.optObject("q")),
-                ),
+            byCup[cup] = CupRating(
+                cup = cup,
+                raterId = raterId,
+                rater = raterName,
+                dryAroma = entry.optScoreOrNull("da"),
+                aroma = entry.optScoreOrNull("ar"),
+                flavor = entry.optScoreOrNull("f"),
+                acidity = entry.optScoreOrNull("a"),
+                sweetness = entry.optScoreOrNull("sw"),
+                mouthfeel = entry.optScoreOrNull("m"),
+                aftertaste = entry.optScoreOrNull("at"),
+                overall = entry.optScoreOrNull("o"),
+                descriptors = decodeDescriptors(entry.optObject("q")),
             )
         }
-        return out
+        return byCup.values.toList()
     }
 
     private fun decodeDescriptors(obj: JsonObject?): Map<RatingField, List<String>> {
@@ -605,7 +641,7 @@ object ShareCodec {
     // ------------------------------------------------------------------
 
     private fun JsonObject.optString(key: String, default: String = ""): String =
-        (this[key] as? JsonPrimitive)?.content ?: default
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: default
 
     private fun JsonObject.optInt(key: String, default: Int): Int =
         (this[key] as? JsonPrimitive)?.intOrNull ?: default

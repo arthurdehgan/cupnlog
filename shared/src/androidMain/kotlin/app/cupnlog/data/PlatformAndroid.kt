@@ -5,17 +5,23 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.Inflater
 
 /** Android actuals for the common platform expectations (see data/Platform.kt). */
 
+private val cachedDateFormatters = ConcurrentHashMap<Locale, DateTimeFormatter>()
+
 actual fun nowEpochMs(): Long = System.currentTimeMillis()
 
 actual fun formatEpochDateTime(epochMs: Long): String {
+    val locale = Locale.getDefault()
+    val formatter = cachedDateFormatters.computeIfAbsent(locale) {
+        DateTimeFormatter.ofPattern("EEE d MMM yyyy · HH:mm", it)
+    }
     val dateTime = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
-    val formatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy · HH:mm", Locale.getDefault())
     return dateTime.format(formatter)
 }
 
@@ -40,6 +46,7 @@ actual fun zlibInflateCapped(data: ByteArray, maxBytes: Int): ByteArray {
                 throw IllegalArgumentException("Malformed compressed payload", e)
             }
             if (read == 0) {
+                if (inflater.finished()) break
                 if (inflater.needsInput() || inflater.needsDictionary()) {
                     throw IllegalArgumentException("Truncated compressed payload")
                 }

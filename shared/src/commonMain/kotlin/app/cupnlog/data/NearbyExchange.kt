@@ -24,11 +24,11 @@ interface NearbyExchange {
         fun onFailure(message: String) {}
     }
 
-    /** Host role: advertises so guests can connect and send ratings. */
-    fun startHosting(displayName: String, listener: Listener)
+    /** Host role: advertises for [sessionId] so guests can connect and send ratings. */
+    fun startHosting(displayName: String, sessionId: String, listener: Listener)
 
-    /** Guest role: searches for a host; on connect, reply with [send]. */
-    fun startDiscovery(listener: Listener)
+    /** Guest role: searches for a host for [sessionId]; on connect, reply with [send]. */
+    fun startDiscovery(displayName: String, sessionId: String, listener: Listener)
 
     /** Sends a payload to every connected peer (the host's merged results). */
     fun broadcast(bytes: ByteArray)

@@ -238,4 +238,83 @@ class RatingMergeTest {
         assertSame(blind, RatingMerge.applyReveal(blind, emptyList(), revealed = true, nowMs = 1L))
         assertSame(blind, RatingMerge.applyReveal(blind, null, revealed = true, nowMs = 1L))
     }
+
+    @Test
+    fun partial_reveal_mapping_is_ignored() {
+        val blind = session(blind = true)
+        val updated = RatingMerge.applyReveal(
+            session = blind,
+            revealCoffees = listOf(coffees[0]),
+            revealed = true,
+            nowMs = 100L,
+        )
+        assertSame(blind, updated)
+        assertNull(updated.revealedAtMs)
+    }
+
+    @Test
+    fun empty_resubmission_clears_previous_ratings_for_rater() {
+        val current = listOf(rating(0, 7, raterId = "a"), rating(0, 8, raterId = "b"))
+        val merged = RatingMerge.mergeIncomingRatings(
+            sessions = listOf(session(ratings = current)),
+            ratings = ratingsPayload(raterId = "a", entries = emptyList()),
+        )!!
+        assertEquals(listOf("b"), merged.ratings.map { it.raterId })
+    }
+
+    @Test
+    fun duplicate_entries_are_deduplicated_during_merge() {
+        val merged = RatingMerge.mergeIncomingRatings(
+            sessions = listOf(session()),
+            ratings = ratingsPayload(
+                raterId = "a",
+                entries = listOf(rating(0, 5, raterId = "a"), rating(0, 9, raterId = "a")),
+            ),
+        )!!
+        assertEquals(1, merged.ratings.size)
+        assertEquals(9, merged.ratings.single().overall)
+
+        val groupMerged = RatingMerge.mergeGroupResults(
+            sessions = listOf(session(id = "local", sessionRef = "host-1", origin = SessionOrigin.JOINED)),
+            results = ShareCodec.SharedGroupResults(
+                hostSessionId = "host-1",
+                ratings = listOf(rating(0, 4, raterId = "host"), rating(0, 8, raterId = "host")),
+                revealCoffees = null,
+                revealed = false,
+            ),
+            myId = "me",
+            nowMs = 10L,
+        )!!
+        assertEquals(1, groupMerged.ratings.size)
+        assertEquals(8, groupMerged.ratings.single().overall)
+    }
+
+    @Test
+    fun nearby_scoped_merges_reject_wrong_selected_session() {
+        val s1 = session(id = "s1")
+        val s2 = session(id = "s2")
+        assertNull(
+            RatingMerge.mergeIncomingRatingsForSession(
+                sessions = listOf(s1, s2),
+                selectedSessionId = "s2",
+                ratings = ratingsPayload(sid = "s1", entries = listOf(rating(0, 8))),
+            ),
+        )
+        val joined1 = session(id = "j1", sessionRef = "host-1", origin = SessionOrigin.JOINED)
+        val joined2 = session(id = "j2", sessionRef = "host-2", origin = SessionOrigin.JOINED)
+        assertNull(
+            RatingMerge.mergeGroupResultsForSession(
+                sessions = listOf(joined1, joined2),
+                selectedSessionId = "j2",
+                results = ShareCodec.SharedGroupResults(
+                    hostSessionId = "host-1",
+                    ratings = listOf(rating(0, 7, raterId = "host")),
+                    revealCoffees = null,
+                    revealed = false,
+                ),
+                myId = "me",
+                nowMs = 50L,
+            ),
+        )
+    }
 }

@@ -1,21 +1,29 @@
 package app.cupnlog.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -27,12 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.cupnlog.data.ShareCodec
+import app.cupnlog.ui.components.BottomActionBar
 
 /**
  * Phase 3 share: the saved setup as a QR encoding the https App Link (the
  * whole payload rides in the link; no backend). Falls back to share-as-text /
  * copy-link / bare code when the link exceeds the ~2 KB QR guard. The screen
- * never shows cup identity for blind setups: the payload itself carries none.
+ * never shows cup identity for blind setups.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,22 +65,47 @@ fun ShareSetupScreen(vm: CuppingViewModel, sessionId: String) {
                 },
             )
         },
+        bottomBar = {
+            if (session != null) {
+                BottomActionBar {
+                    FilledTonalButton(
+                        onClick = { vm.handleBack() },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                    ) {
+                        Text("Done", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
     ) { innerPadding ->
         if (session == null) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
-                Spacer(modifier = Modifier.height(48.dp))
-                Text("This set-up no longer exists.")
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "This set-up no longer exists.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
             return@Scaffold
         }
 
-        val encode = remember(sessionId, session.plan, myName) {
+        val encode = remember(sessionId, session.plan, session.blind, myName) {
             ShareCodec.encodeSetup(session, myName)
         }
 
@@ -79,30 +113,79 @@ fun ShareSetupScreen(vm: CuppingViewModel, sessionId: String) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            // Summary line above the QR: names/colors never leak here; the
-            // blind payload carries none.
-            Text(
-                if (session.blind) {
-                    "Blind set-up · ${session.plan.cupCount} cups (names stay hidden until after the cupping)"
-                } else {
-                    "Full set-up · ${session.plan.cupCount} cups"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (session.plan.sessionName.isNotBlank()) {
-                Text(
-                    session.plan.sessionName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Spacer(modifier = Modifier.height(6.dp))
+            // Summary card above the QR: names and colors stay hidden here for blind setups.
+            val cupCount = session.plan.cupCount
+            val cupWord = if (cupCount == 1) "cup" else "cups"
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (session.plan.sessionName.isNotBlank() && !session.blind) {
+                                session.plan.sessionName
+                            } else if (session.blind) {
+                                "Blind setup \u00b7 $cupCount $cupWord"
+                            } else {
+                                "Full setup \u00b7 $cupCount $cupWord"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (session.blind) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VisibilityOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        "Blind",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val hasName = session.plan.sessionName.isNotBlank() && !session.blind
+                    val subtitleLine = when {
+                        session.blind -> "Names stay hidden until after the cupping."
+                        hasName -> "Full setup \u00b7 $cupCount $cupWord"
+                        else -> null
+                    }
+                    if (subtitleLine != null) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            subtitleLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Same block as the phase-4 ratings / merged-results screens.
             ShareQrBlock(
@@ -111,12 +194,7 @@ fun ShareSetupScreen(vm: CuppingViewModel, sessionId: String) {
                 subtitle = "The whole set-up rides in the link: no server involved.",
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(
-                onClick = { vm.handleBack() },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Done") }
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }

@@ -18,7 +18,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.Test
+import app.cupnlog.data.PayloadTooLargeException
 import app.cupnlog.data.zlibDeflate
+import app.cupnlog.data.zlibInflateCapped
+import kotlin.test.assertFailsWith
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -553,5 +556,87 @@ class ShareCodecTest {
             listOf("fw_orange", "fw_dark_choc", "fw_caramel"),
             decoded.ratings[7].descriptors[RatingField.FLAVOR],
         )
+    }
+
+    @Test
+    fun url_with_fragment_and_surrounding_chat_text_decodes() {
+        val encode = encoded(session())
+        val wrapped = "Join our table! ${encode.url}#section1."
+        assertEquals(decodeSetup(encode.url), decodeSetup(wrapped))
+    }
+
+    @Test
+    fun url_with_unsupported_query_version_rejected() {
+        val code = encoded(session()).code
+        assertEquals(
+            ShareError.UNSUPPORTED_VERSION,
+            decodeError("https://arthurdehgan.github.io/cupnlog/cofcup/i?v=2&d=$code"),
+        )
+        assertEquals(
+            ShareError.UNSUPPORTED_VERSION,
+            decodeError("cofcup://import?v=99&d=$code"),
+        )
+    }
+
+    @Test
+    fun json_null_strings_decode_as_empty_not_literal_null() {
+        val json = """{"v":1,"kind":"setup","sid":"s1","host":null,"name":null,"ml":150,"cups":1,""" +
+            """"co":[{"n":null,"l":null,"c":1}]}"""
+        val decoded = decodeSetup(payload(json))
+        assertEquals("", decoded.hostName)
+        assertEquals("", decoded.sessionName)
+        assertEquals("", decoded.coffees.single().name)
+        assertEquals("", decoded.coffees.single().label)
+    }
+
+    @Test
+    fun duplicate_non_blank_coffee_labels_rejected() {
+        val json = """{"v":1,"kind":"setup","sid":"s1","ml":150,"cups":2,""" +
+            """"co":[{"n":"A","l":"1","c":1},{"n":"B","l":"1","c":2}]}"""
+        assertEquals(ShareError.INVALID_DATA, decodeError(payload(json)))
+    }
+
+    @Test
+    fun duplicate_rater_cup_entries_are_deduplicated() {
+        val ratingsJson = """{"v":1,"kind":"ratings","sid":"$hostId","rater":{"id":"r1","name":"A"},""" +
+            """"rs":[{"c":0,"o":6},{"c":0,"o":9}]}"""
+        val decodedRatings = decodeRatings(payload(ratingsJson))
+        assertEquals(1, decodedRatings.ratings.size)
+        assertEquals(9, decodedRatings.ratings.single().overall)
+
+        val groupJson = """{"v":1,"kind":"group_results","sid":"$hostId","revealed":false,""" +
+            """"raters":[{"id":"r1","rn":"A","rs":[{"c":0,"o":5},{"c":0,"o":8}]},""" +
+            """{"id":"r1","rn":"A","rs":[{"c":0,"o":7}]}]}"""
+        val decodedGroup = decodeGroup(payload(groupJson))
+        assertEquals(1, decodedGroup.ratings.size)
+        assertEquals(7, decodedGroup.ratings.single().overall)
+    }
+
+    @Test
+    fun groupResults_revealed_without_coffees_clears_revealed_flag() {
+        val json = """{"v":1,"kind":"group_results","sid":"$hostId","revealed":true,"raters":[]}"""
+        val decoded = decodeGroup(payload(json))
+        assertFalse(decoded.revealed)
+        assertNull(decoded.revealCoffees)
+    }
+
+    @Test
+    fun groupResults_invalid_rater_row_rejected() {
+        val json = """{"v":1,"kind":"group_results","sid":"$hostId","revealed":false,""" +
+            """"raters":[{"id":"","rn":"Bad","rs":[]}]}"""
+        assertEquals(ShareError.INVALID_DATA, decodeError(payload(json)))
+    }
+
+    @Test
+    fun zlib_empty_input_and_exact_cap_boundary() {
+        val emptyCompressed = zlibDeflate(ByteArray(0))
+        assertEquals(0, zlibInflateCapped(emptyCompressed, 64).size)
+
+        val exactBytes = ByteArray(128) { (it % 251).toByte() }
+        val exactCompressed = zlibDeflate(exactBytes)
+        assertEquals(128, zlibInflateCapped(exactCompressed, 128).size)
+        assertFailsWith<PayloadTooLargeException> {
+            zlibInflateCapped(exactCompressed, 127)
+        }
     }
 }

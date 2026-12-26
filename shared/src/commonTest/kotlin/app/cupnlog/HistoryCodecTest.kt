@@ -69,6 +69,7 @@ class HistoryCodecTest {
                     CoffeeEntry(name = "Kenya", label = "3", colorArgb = 0xFF123456L),
                     CoffeeEntry(),
                 ),
+                blind = true,
             ),
             status = SessionStatus.PLANNED,
             blind = true,
@@ -239,5 +240,62 @@ class HistoryCodecTest {
         assertTrue(HistoryCodec.decode("").isEmpty())
         assertTrue(HistoryCodec.decode("   ").isEmpty())
         assertTrue(HistoryCodec.decode("not json at all").isEmpty())
+        assertEquals(emptyList(), HistoryCodec.decodeOrNull(null))
+        assertEquals(emptyList(), HistoryCodec.decodeOrNull("   "))
+        assertNull(HistoryCodec.decodeOrNull("not json at all"))
+        assertNull(HistoryCodec.decodeOrNull("""{"not":"an array"}"""))
+    }
+
+    @Test
+    fun json_null_strings_decode_as_empty_not_literal_null() {
+        val json =
+            """[{"id":"n1","createdAt":1,"cupSizeMl":200,"cupCount":1,
+               "sessionName":null,"hostName":null,"sessionRef":null,
+               "coffees":[{"name":null,"label":null,"color":1}],
+               "ratings":[{"cup":0,"raterId":"r1","rater":null,"aroma":8}]}]"""
+        val session = HistoryCodec.decode(json).single()
+        assertEquals("", session.plan.sessionName)
+        assertEquals("", session.hostName)
+        assertEquals("", session.sessionRef)
+        assertEquals("", session.plan.coffees.single().name)
+        assertEquals("", session.plan.coffees.single().label)
+        assertEquals("", session.ratings.single().rater)
+    }
+
+    @Test
+    fun out_of_range_scores_and_bounds_are_clamped_or_rejected() {
+        val badBounds =
+            """[{"id":"small","createdAt":1,"cupSizeMl":50,"cupCount":1,"coffees":[]},
+               {"id":"big","createdAt":2,"cupSizeMl":500,"cupCount":1,"coffees":[]},
+               {"id":"tooMany","createdAt":3,"cupSizeMl":200,"cupCount":9,"coffees":[]},
+               {"id":"ok","createdAt":4,"cupSizeMl":200,"cupCount":1,"coffees":[],
+                "ratings":[{"cup":0,"raterId":"r1","aroma":0,"flavor":11,"overall":8}]}]"""
+        val session = HistoryCodec.decode(badBounds).single()
+        assertEquals("ok", session.id)
+        val rating = session.ratings.single()
+        assertNull(rating.aroma)
+        assertNull(rating.flavor)
+        assertEquals(8, rating.overall)
+    }
+
+    @Test
+    fun planned_setups_are_preserved_when_history_exceeds_cap() {
+        val planned = SavedSession(
+            id = "planned-old",
+            createdAtMs = 1L,
+            plan = app.cupnlog.data.CuppingPlan(cupSizeMl = 200, cupCount = 2, coffees = emptyList()),
+            status = SessionStatus.PLANNED,
+        )
+        val doneSessions = (1..205).map { idx ->
+            SavedSession(
+                id = "done-$idx",
+                createdAtMs = 1000L + idx,
+                plan = app.cupnlog.data.CuppingPlan(cupSizeMl = 200, cupCount = 2, coffees = emptyList()),
+                status = SessionStatus.DONE,
+            )
+        }
+        val decoded = HistoryCodec.decode(HistoryCodec.encode(doneSessions + planned))
+        assertEquals(200, decoded.size)
+        assertTrue(decoded.any { it.id == "planned-old" })
     }
 }

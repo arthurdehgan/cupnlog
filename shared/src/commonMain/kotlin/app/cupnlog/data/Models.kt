@@ -293,3 +293,37 @@ fun SavedSession.reveal(nowMs: Long): SavedSession =
     } else {
         this
     }
+
+/**
+ * Whether this session's setup can be duplicated into a fresh draft without
+ * exposing unrevealed blind coffee identities.
+ */
+fun SavedSession.canDuplicateSetup(): Boolean {
+    if (plan.cupCount <= 0) return false
+    val blindHidden = blind && revealedAtMs == null
+    return (status == SessionStatus.PLANNED && origin == SessionOrigin.OWN) || !blindHidden
+}
+
+/** Creates a fresh [CuppingDraft] copied from this session's setup. */
+fun SavedSession.toDuplicateDraft(): CuppingDraft {
+    val defaults = CupColors.defaultCoffees()
+    val paddedCoffees = List(CuppingDraft.MAX_CUPS) { index ->
+        plan.coffees.getOrElse(index) { defaults[index] }
+    }
+    return CuppingDraft(
+        cupSizeMl = plan.cupSizeMl.coerceIn(CuppingDraft.MIN_CUP_SIZE, CuppingDraft.MAX_CUP_SIZE),
+        cupCount = plan.cupCount.coerceIn(CuppingDraft.MIN_CUPS, CuppingDraft.MAX_CUPS),
+        coffees = paddedCoffees,
+        sessionName = duplicateSessionName(plan.sessionName),
+        blind = blind,
+    )
+}
+
+internal fun duplicateSessionName(original: String): String {
+    val trimmed = original.trim()
+    if (trimmed.isEmpty()) return ""
+    val suffix = " (copy)"
+    val base = trimmed.removeSuffix(suffix).trimEnd()
+    val maxBase = (40 - suffix.length).coerceAtLeast(0)
+    return (base.take(maxBase).trimEnd() + suffix).take(40)
+}

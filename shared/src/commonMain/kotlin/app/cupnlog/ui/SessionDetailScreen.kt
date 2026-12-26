@@ -13,20 +13,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
+import app.cupnlog.data.canDuplicateSetup
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ComparisonCard
@@ -75,8 +77,10 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
         .associateBy { it.cup }
     val ratingsByCup = session.ratings.groupBy { it.cup }
     val raterOrder = session.ratings
-        .map { it.raterId to it.rater }
-        .distinct()
+        .groupBy { it.raterId }
+        .map { (id, entries) ->
+            id to entries.firstOrNull { it.rater.isNotBlank() }?.rater.orEmpty()
+        }
         .sortedWith(compareBy({ it.second.ifBlank { it.first } }, { it.first }))
 
     val brewSubtitle = if (session.plan.cupCount > 0) {
@@ -181,10 +185,16 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
             }
 
             if (session.plan.coffees.isEmpty()) {
-                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         "Empty Cupping Session.",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -238,6 +248,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                                     Screen.SessionDetail(session.id),
                                 )
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -253,6 +264,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                                     Screen.SessionDetail(session.id),
                                 )
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -263,6 +275,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     session.origin == SessionOrigin.OWN && session.revealedAtMs == null -> {
                         Button(
                             onClick = { confirmReveal = true },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -271,7 +284,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
             if (platformSupportsRatingsExchange && !planned && session.plan.coffees.isNotEmpty()) {
                 Button(
@@ -282,6 +295,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                             vm.openCollectRatings(session.id, Screen.SessionDetail(session.id))
                         }
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -292,11 +306,12 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
             if (planned) {
                 Button(
                     onClick = { vm.startPlannedRun(session.id, backTo = Screen.History) },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -305,15 +320,35 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Run this setup", fontWeight = FontWeight.Bold)
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            if (session.canDuplicateSetup()) {
+                FilledTonalButton(
+                    onClick = {
+                        vm.duplicateSetup(session.id, returnTo = Screen.SessionDetail(session.id))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Duplicate setup", fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
             OutlinedButton(
                 onClick = { confirmDelete = true },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
             ) {
-                Icon(Icons.Default.Delete, contentDescription = null)
+                Icon(Icons.Outlined.Delete, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Delete this session")
+                Text("Delete this session", fontWeight = FontWeight.SemiBold)
             }
             Spacer(modifier = Modifier.height(24.dp))
         }

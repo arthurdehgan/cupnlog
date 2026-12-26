@@ -16,7 +16,7 @@ fun CuppingApp(vm: CuppingViewModel, onExitRequest: () -> Unit = {}) {
 
     when (val s = screen) {
         Screen.Home -> HomeScreen(vm)
-        Screen.Setup -> SetupScreen(vm)
+        is Screen.Setup -> SetupScreen(vm)
         Screen.LiveSession -> SessionScreen(vm)
         Screen.Ratings -> RatingsScreen(vm)
         is Screen.EditSavedRatings -> EditSavedRatingsScreen(vm, s.sessionId)
@@ -42,11 +42,18 @@ fun CuppingApp(vm: CuppingViewModel, onExitRequest: () -> Unit = {}) {
     val queuedIncoming by vm.queuedIncoming.collectAsState()
     val showQueuedDialog by vm.showQueuedDialog.collectAsState()
     if (showQueuedDialog && queuedIncoming != null) {
+        val itemLabel = when (queuedIncoming) {
+            is CuppingViewModel.IncomingShare.Setup -> "A shared cupping setup"
+            is CuppingViewModel.IncomingShare.Ratings -> "A taster's ratings"
+            is CuppingViewModel.IncomingShare.GroupResults -> "Merged group results"
+            is CuppingViewModel.IncomingShare.Error, null -> "A Cup 'n Log link"
+        }
         ConfirmDialog(
-            title = "Open a CofCup link?",
-            text = "A shared cupping setup was received. " +
-                "You can look at it now or after this session.",
+            title = "Open a Cup 'n Log link?",
+            text = "$itemLabel was received. " +
+                "You can open it now or review it after this session ends.",
             confirmLabel = "Open now",
+            dismissLabel = "After this session",
             onConfirm = { vm.openQueuedIncoming() },
             onDismiss = { vm.dismissQueuedIncoming() },
         )

@@ -2,6 +2,8 @@ package app.cupnlog.data
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -49,38 +51,57 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
 
     private val appContext = context.applicationContext
     private val client = Nearby.getConnectionsClient(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var role = Role.NONE
     private var listener: NearbyExchange.Listener? = null
+    private var guestDisplayName = "Taster"
     private var advertising = false
     private var discovering = false
     private var connecting = false
 
-    /** endpointId → advertised display name, remembered from connection init. */
+    /** endpointId -> advertised display name, remembered from connection init. */
     private val endpointNames = ConcurrentHashMap<String, String>()
 
     /** Currently connected endpoints (both roles). */
     private val endpoints = ConcurrentHashMap<String, String>()
 
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private fun serviceIdFor(sessionId: String): String {
+        val suffix = sessionId.trim().ifBlank { "default" }.hashCode().toUInt().toString(16)
+        return "$SERVICE_ID.$suffix"
+    }
+
     // ------------------------------------------------------------------
     // Host
     // ------------------------------------------------------------------
 
-    /** Advertises this device as a host so guests can connect and send ratings. */
-    override fun startHosting(displayName: String, listener: NearbyExchange.Listener) {
+    /** Advertises this device as a host for [sessionId] so guests can connect and send ratings. */
+    override fun startHosting(
+        displayName: String,
+        sessionId: String,
+        listener: NearbyExchange.Listener,
+    ) {
         stop()
         this.listener = listener
         role = Role.HOST
         advertising = true
-        val name = displayName.ifBlank { "CofCup" }.take(HOST_NAME_MAX)
+        val name = displayName.trim().ifBlank { "Cup 'n Log" }.take(HOST_NAME_MAX)
         client.startAdvertising(
             name,
-            SERVICE_ID,
+            serviceIdFor(sessionId),
             connectionLifecycleCallback,
             AdvertisingOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
         ).addOnFailureListener { e ->
             advertising = false
-            listener.onFailure(e.message ?: "Couldn't start sharing.")
+            onMain { this.listener?.onFailure(e.message ?: "Couldn't start sharing.") }
         }
     }
 
@@ -94,31 +115,39 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
     // ------------------------------------------------------------------
 
     /**
-     * Searches for a host and connects to the first one found. On
-     * `onEndpointConnected`, call [send] with the ratings payload.
+     * Searches for a host for [sessionId] and connects to the first one found.
+     * On `onEndpointConnected`, call [send] with the ratings payload.
      */
-    override fun startDiscovery(listener: NearbyExchange.Listener) {
+    override fun startDiscovery(
+        displayName: String,
+        sessionId: String,
+        listener: NearbyExchange.Listener,
+    ) {
         stop()
         this.listener = listener
+        this.guestDisplayName = displayName.trim().ifBlank { "Taster" }.take(HOST_NAME_MAX)
         role = Role.GUEST
         discovering = true
         client.startDiscovery(
-            SERVICE_ID,
+            serviceIdFor(sessionId),
             endpointDiscoveryCallback,
             DiscoveryOptions.Builder().setStrategy(Strategy.P2P_STAR).build(),
         ).addOnFailureListener { e ->
             discovering = false
-            listener.onFailure(e.message ?: "Couldn't look for the host.")
+            onMain { this.listener?.onFailure(e.message ?: "Couldn't look for the host.") }
         }
     }
 
     /** Sends a BYTES payload to a connected endpoint. No-op over the size cap. */
     override fun send(endpointId: String, bytes: ByteArray) {
         if (bytes.size > NearbyExchange.MAX_BYTES) {
-            listener?.onFailure("That payload is too large to send.")
+            onMain { listener?.onFailure("That payload is too large to send.") }
             return
         }
         client.sendPayload(endpointId, Payload.fromBytes(bytes))
+            .addOnFailureListener { e ->
+                onMain { listener?.onFailure(e.message ?: "Couldn't send payload.") }
+            }
     }
 
     // ------------------------------------------------------------------
@@ -136,6 +165,10 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
         override fun onConnectionInitiated(endpointId: String, connectionInfo: ConnectionInfo) {
             endpointNames[endpointId] = connectionInfo.endpointName
             client.acceptConnection(endpointId, payloadCallback)
+                .addOnFailureListener { e ->
+                    connecting = false
+                    onMain { listener?.onFailure(e.message ?: "Couldn't accept connection.") }
+                }
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
@@ -143,31 +176,38 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
                 val name = endpointNames[endpointId].orEmpty()
                 endpoints[endpointId] = name
                 connecting = false
-                listener?.onEndpointConnected(endpointId, name)
+                if (role == Role.GUEST && discovering) {
+                    client.stopDiscovery()
+                    discovering = false
+                }
+                onMain { listener?.onEndpointConnected(endpointId, name) }
             } else {
                 connecting = false
-                listener?.onFailure("Couldn't connect.")
+                onMain { listener?.onFailure("Couldn't connect.") }
             }
         }
 
         override fun onDisconnected(endpointId: String) {
             endpoints.remove(endpointId)
-            listener?.onEndpointDisconnected(endpointId)
+            if (role == Role.GUEST && endpoints.isEmpty()) {
+                connecting = false
+            }
+            onMain { listener?.onEndpointDisconnected(endpointId) }
         }
     }
 
     private val endpointDiscoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            // One-shot: connect to the first host found, then stop discovering.
+            // One-shot: connect to the first host found, then stop discovering on connect.
             if (role == Role.GUEST && !connecting && endpoints.isEmpty()) {
                 connecting = true
                 client.requestConnection(
-                    info.endpointName,
+                    guestDisplayName,
                     endpointId,
                     connectionLifecycleCallback,
                 ).addOnFailureListener { e ->
                     connecting = false
-                    listener?.onFailure(e.message ?: "Couldn't reach the host.")
+                    onMain { listener?.onFailure(e.message ?: "Couldn't reach the host.") }
                 }
             }
         }
@@ -178,7 +218,9 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (payload.type == Payload.Type.BYTES) {
-                payload.asBytes()?.let { bytes -> listener?.onPayload(endpointId, bytes) }
+                payload.asBytes()?.let { bytes ->
+                    onMain { listener?.onPayload(endpointId, bytes) }
+                }
             }
         }
 
@@ -196,7 +238,7 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
             client.stopDiscovery()
             discovering = false
         }
-        if (endpoints.isNotEmpty()) {
+        if (endpoints.isNotEmpty() || connecting) {
             client.stopAllEndpoints()
             endpoints.clear()
         }
@@ -206,7 +248,7 @@ class AndroidNearbyExchange(context: Context) : NearbyExchange {
     }
 
     companion object {
-        /** Identifies CofCup peers on the same Nearby service. */
+        /** Identifies Cup 'n Log peers on the same Nearby service. */
         private const val SERVICE_ID = "app.cupnlog.CUPPING"
 
         private const val HOST_NAME_MAX = 24

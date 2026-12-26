@@ -15,9 +15,14 @@ import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
+import platform.Foundation.NSLocale
 import platform.Foundation.NSUserDefaults
+import platform.Foundation.currentLocale
+import platform.Foundation.localeIdentifier
 import platform.CoreFoundation.CFAbsoluteTimeGetCurrent
 import platform.zlib.Z_BEST_COMPRESSION
 import platform.zlib.Z_BUF_ERROR
@@ -40,8 +45,10 @@ import platform.zlib.uncompress
 class IosCuppingRepository : CuppingRepository {
 
     private val defaults = NSUserDefaults.standardUserDefaults
+    private val writeMutex = Mutex()
+    private var corruptRawHistory: String? = null
 
-    private val _sessions = MutableStateFlow(HistoryCodec.decode(defaults.stringForKey(KEY_HISTORY)))
+    private val _sessions = MutableStateFlow(loadInitialSessions())
     override val sessions: Flow<List<SavedSession>> = _sessions.asStateFlow()
 
     private val _soundOn = MutableStateFlow(storedBoolean(KEY_SOUND, default = true))
@@ -64,67 +71,79 @@ class IosCuppingRepository : CuppingRepository {
     private val _myName = MutableStateFlow(defaults.stringForKey(KEY_MY_NAME).orEmpty())
     override val myName: Flow<String> = _myName.asStateFlow()
 
-    override suspend fun setSoundOn(enabled: Boolean) {
+    override suspend fun setSoundOn(enabled: Boolean) = writeMutex.withLock {
         _soundOn.value = enabled
-        persist()
+        defaults.setBool(enabled, forKey = KEY_SOUND)
     }
 
-    override suspend fun setVibrateOn(enabled: Boolean) {
+    override suspend fun setVibrateOn(enabled: Boolean) = writeMutex.withLock {
         _vibrateOn.value = enabled
-        persist()
+        defaults.setBool(enabled, forKey = KEY_VIBRATE)
     }
 
-    override suspend fun setScaQualityTerms(enabled: Boolean) {
+    override suspend fun setScaQualityTerms(enabled: Boolean) = writeMutex.withLock {
         _scaQualityTerms.value = enabled
-        persist()
+        defaults.setBool(enabled, forKey = KEY_SCA_QUALITY_TERMS)
     }
 
-    override suspend fun setThemeMode(mode: ThemeMode) {
+    override suspend fun setThemeMode(mode: ThemeMode) = writeMutex.withLock {
         _themeMode.value = mode
-        persist()
+        defaults.setObject(mode.wireValue, forKey = KEY_THEME_MODE)
     }
 
-    override suspend fun getOrCreateMyId(): String {
+    override suspend fun getOrCreateMyId(): String = writeMutex.withLock {
         _myId.value.ifBlank {
-            _myId.value = randomUuidString()
-            persist()
+            val generated = randomUuidString()
+            _myId.value = generated
+            defaults.setObject(generated, forKey = KEY_MY_ID)
+            generated
         }
-        return _myId.value
     }
 
-    override suspend fun setMyName(name: String) {
-        _myName.value = name.trim().take(CuppingRepository.MY_NAME_MAX_LENGTH)
-        persist()
+    override suspend fun setMyName(name: String) = writeMutex.withLock {
+        val cleaned = name.trim().take(CuppingRepository.MY_NAME_MAX_LENGTH)
+        _myName.value = cleaned
+        defaults.setObject(cleaned, forKey = KEY_MY_NAME)
     }
 
-    override suspend fun save(session: SavedSession) {
+    override suspend fun save(session: SavedSession) = writeMutex.withLock {
+        backupCorruptHistoryIfNeeded()
         val updated = (listOf(session) + _sessions.value.filterNot { it.id == session.id })
             .sortedByDescending { it.createdAtMs }
         _sessions.value = updated
-        persist()
+        defaults.setObject(HistoryCodec.encode(updated), forKey = KEY_HISTORY)
     }
 
-    override suspend fun delete(sessionId: String) {
-        _sessions.value = _sessions.value.filterNot { it.id == sessionId }
-        persist()
+    override suspend fun delete(sessionId: String) = writeMutex.withLock {
+        backupCorruptHistoryIfNeeded()
+        val updated = _sessions.value.filterNot { it.id == sessionId }
+        _sessions.value = updated
+        defaults.setObject(HistoryCodec.encode(updated), forKey = KEY_HISTORY)
+    }
+
+    private fun loadInitialSessions(): List<SavedSession> {
+        val raw = defaults.stringForKey(KEY_HISTORY)
+        val decoded = HistoryCodec.decodeOrNull(raw)
+        if (decoded == null) {
+            corruptRawHistory = raw
+            return emptyList()
+        }
+        return decoded
+    }
+
+    private fun backupCorruptHistoryIfNeeded() {
+        val corrupt = corruptRawHistory ?: return
+        defaults.setObject(corrupt, forKey = KEY_HISTORY_CORRUPT_BACKUP)
+        corruptRawHistory = null
     }
 
     private fun storedBoolean(key: String, default: Boolean): Boolean =
         if (defaults.objectForKey(key) == null) default else defaults.boolForKey(key)
 
-    private fun persist() {
-        defaults.setObject(HistoryCodec.encode(_sessions.value), forKey = KEY_HISTORY)
-        defaults.setBool(_soundOn.value, forKey = KEY_SOUND)
-        defaults.setBool(_vibrateOn.value, forKey = KEY_VIBRATE)
-        defaults.setBool(_scaQualityTerms.value, forKey = KEY_SCA_QUALITY_TERMS)
-        defaults.setObject(_themeMode.value.wireValue, forKey = KEY_THEME_MODE)
-        defaults.setObject(_myId.value, forKey = KEY_MY_ID)
-        defaults.setObject(_myName.value, forKey = KEY_MY_NAME)
-    }
-
     private companion object {
         // Same key names as the Android DataStore preferences.
         const val KEY_HISTORY = "history_v1"
+        const val KEY_HISTORY_CORRUPT_BACKUP = "history_v1_corrupt_backup"
         const val KEY_SOUND = "sound_on_next_step"
         const val KEY_VIBRATE = "vibrate_on_next_step"
         const val KEY_SCA_QUALITY_TERMS = "sca_quality_terms"
@@ -137,12 +156,23 @@ class IosCuppingRepository : CuppingRepository {
 actual fun nowEpochMs(): Long =
     ((CFAbsoluteTimeGetCurrent() + CFABSOLUTE_EPOCH_OFFSET_SECONDS) * 1000).toLong()
 
+private var cachedFormatterLocaleId: String? = null
+private val cachedDateFormatter: NSDateFormatter by lazy { NSDateFormatter() }
+
 actual fun formatEpochDateTime(epochMs: Long): String {
-    val formatter = NSDateFormatter()
-    formatter.dateFormat = "EEE d MMM yyyy · HH:mm"
-    // No explicit locale: NSDateFormatter defaults to the user's locale.
+    val locale = NSLocale.currentLocale
+    val localeId = locale.localeIdentifier
+    if (cachedFormatterLocaleId != localeId) {
+        cachedDateFormatter.locale = locale
+        cachedDateFormatter.dateFormat = NSDateFormatter.dateFormatFromTemplate(
+            "EEEdMMMyyyyjjmm",
+            options = 0u,
+            locale = locale,
+        ) ?: "EEE d MMM yyyy · HH:mm"
+        cachedFormatterLocaleId = localeId
+    }
     val date = NSDate(timeIntervalSinceReferenceDate = epochMs / 1000.0 - CFABSOLUTE_EPOCH_OFFSET_SECONDS)
-    return formatter.stringFromDate(date)
+    return cachedDateFormatter.stringFromDate(date)
 }
 
 /** Seconds from the Unix epoch (1970) to the CFAbsoluteTime epoch (2001). */
@@ -150,8 +180,9 @@ private const val CFABSOLUTE_EPOCH_OFFSET_SECONDS = 978307200.0
 
 actual fun zlibDeflate(data: ByteArray): ByteArray {
     val source = (if (data.isEmpty()) byteArrayOf(0) else data).toUByteArray()
+    val inputSize = data.size.toULong()
     memScoped {
-        val bound = compressBound(source.size.toULong()).toInt()
+        val bound = compressBound(inputSize).toInt().coerceAtLeast(16)
         val out = UByteArray(bound)
         val outLen = ULongArray(1)
         outLen[0] = bound.toULong()
@@ -163,7 +194,7 @@ actual fun zlibDeflate(data: ByteArray): ByteArray {
                         outPinned.addressOf(0),
                         outLenPinned.addressOf(0),
                         sourcePinned.addressOf(0),
-                        source.size.toULong(),
+                        inputSize,
                         Z_BEST_COMPRESSION,
                     )
                 }
@@ -200,6 +231,7 @@ actual fun zlibInflateCapped(data: ByteArray, maxBytes: Int): ByteArray {
             when (rc) {
                 Z_OK -> {
                     val outSize = outLen[0].toInt()
+                    if (outSize > maxBytes) throw PayloadTooLargeException()
                     return ByteArray(outSize) { index -> out[index].toByte() }
                 }
                 Z_BUF_ERROR -> {
@@ -214,11 +246,19 @@ actual fun zlibInflateCapped(data: ByteArray, maxBytes: Int): ByteArray {
 
 private class UnavailableNearbyExchange : NearbyExchange {
 
-    override fun startHosting(displayName: String, listener: NearbyExchange.Listener) {
+    override fun startHosting(
+        displayName: String,
+        sessionId: String,
+        listener: NearbyExchange.Listener,
+    ) {
         listener.onFailure(UNAVAILABLE_MESSAGE)
     }
 
-    override fun startDiscovery(listener: NearbyExchange.Listener) {
+    override fun startDiscovery(
+        displayName: String,
+        sessionId: String,
+        listener: NearbyExchange.Listener,
+    ) {
         listener.onFailure(UNAVAILABLE_MESSAGE)
     }
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,7 +151,7 @@ fun SetupScreen(vm: CuppingViewModel) {
                                 )
                             }
                             Button(
-                                onClick = { vm.startLiveSession(returnTo = Screen.Setup) },
+                                onClick = { vm.startLiveSession() },
                                 enabled = invalidLabels.isEmpty(),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -203,7 +204,10 @@ fun SetupScreen(vm: CuppingViewModel) {
                             label = { Text("Session name (optional)") },
                             placeholder = { Text("e.g. Saturday Washed Lots") },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next,
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         Surface(
@@ -361,7 +365,6 @@ fun SetupScreen(vm: CuppingViewModel) {
                         index = idx,
                         cupCount = draft.cupCount,
                         coffee = coffee,
-                        glazeName = glazeName,
                         isInvalid = isInvalid,
                         canRemove = canRemove,
                         suggestions = suggestions,
@@ -568,7 +571,6 @@ private fun ExpandedCoffeeCard(
     index: Int,
     cupCount: Int,
     coffee: CoffeeEntry,
-    glazeName: String,
     isInvalid: Boolean,
     canRemove: Boolean,
     suggestions: List<String>,
@@ -605,7 +607,7 @@ private fun ExpandedCoffeeCard(
                         size = 32.dp,
                     )
                     Text(
-                        "Cup ${index + 1} \u00b7 $glazeName",
+                        "Cup ${index + 1}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -640,7 +642,10 @@ private fun ExpandedCoffeeCard(
                     label = { Text("Coffee name") },
                     placeholder = { Text("Coffee ${coffee.displayLabel.ifBlank { "${index + 1}" }}") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(

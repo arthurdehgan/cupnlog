@@ -1,32 +1,36 @@
 package app.cupnlog.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -43,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,6 +63,41 @@ import app.cupnlog.data.RatingField
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
 import app.cupnlog.data.formatEpochDateTime
+
+/** Uppercase tracked section header matching the redesigned screens. */
+@Composable
+fun SectionEyebrow(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
+
+/** Docked bottom action bar with subtle top divider and navigation-bar padding. */
+@Composable
+fun BottomActionBar(
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                content = content,
+            )
+        }
+    }
+}
 
 /** A row of "label: value" used in summary cards. */
 @Composable
@@ -194,23 +235,30 @@ fun CoffeeListCard(
     ratingsByCup: Map<Int, CupRating> = emptyMap(),
     title: String = "Coffee identification",
 ) {
-    // Same outlined look as the "Your ratings" box this card replaced.
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(16.dp),
         ) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(12.dp))
             coffees.forEachIndexed { index, coffee ->
                 CoffeeLine(position = index, coffee = coffee, rating = ratingsByCup[index])
                 if (index != coffees.size - 1) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
                 }
             }
         }
@@ -316,7 +364,7 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
 private fun ScoreSquare(field: RatingField, score: Int?, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.aspectRatio(1f),
     ) {
@@ -345,17 +393,21 @@ private fun ScoreSquare(field: RatingField, score: Int?, modifier: Modifier = Mo
  *  colours or labels anywhere, including content descriptions. */
 @Composable
 fun BlindCoffeeListCard(cupCount: Int, title: String = "Coffee identification") {
-    // Same outlined look as the identified variant of this card.
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(16.dp),
         ) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(12.dp))
             repeat(cupCount.coerceAtLeast(0)) { index ->
@@ -368,10 +420,14 @@ fun BlindCoffeeListCard(cupCount: Int, title: String = "Coffee identification") 
                     Text(
                         "Cup ${index + 1}",
                         style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
                 if (index != cupCount - 1) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
                 }
             }
         }
@@ -386,6 +442,7 @@ fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    dismissLabel: String = "Cancel",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -395,7 +452,7 @@ fun ConfirmDialog(
             TextButton(onClick = onConfirm) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(dismissLabel) }
         },
     )
 }
@@ -426,6 +483,11 @@ fun NamePromptDialog(
                     value = name,
                     onValueChange = { name = it.take(CuppingRepository.MY_NAME_MAX_LENGTH) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -449,8 +511,3 @@ fun formatDateTime(epochMs: Long): String = formatEpochDateTime(epochMs)
 fun sessionSummary(cupCount: Int, cupSizeMl: Int): String =
     "$cupCount cup${if (cupCount == 1) "" else "s"} · $cupSizeMl ml · " +
         CuppingMath.formatGrams(CuppingMath.coffeePerCupG(cupSizeMl)) + " per cup"
-
-/** Saved-setup displays show at most [max] characters of a session name; a cut
- *  name ends with an ellipsis so the total stays within [max] characters. */
-fun displaySessionName(name: String, max: Int = 20): String =
-    if (name.length <= max) name else name.take(max - 1) + "\u2026"

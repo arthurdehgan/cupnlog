@@ -2,13 +2,17 @@ package app.cupnlog
 
 import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupColors
+import app.cupnlog.data.CuppingDraft
 import app.cupnlog.data.CuppingPlan
 import app.cupnlog.data.HistoryCodec
 import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
+import app.cupnlog.data.canDuplicateSetup
+import app.cupnlog.data.duplicateSessionName
 import app.cupnlog.data.reveal
 import app.cupnlog.data.toCompleted
+import app.cupnlog.data.toDuplicateDraft
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -121,5 +125,58 @@ class PlanConversionTest {
         val decoded = HistoryCodec.decode(HistoryCodec.encode(listOf(blind))).single()
         assertTrue(decoded.blind)
         assertNull(decoded.revealedAtMs)
+    }
+
+    @Test
+    fun duplicate_setup_respects_blind_and_empty_constraints() {
+        assertTrue(plannedSession().canDuplicateSetup())
+        assertTrue(plannedSession().copy(blind = true).canDuplicateSetup())
+
+        val joinedNonBlind = plannedSession().copy(origin = SessionOrigin.JOINED, blind = false)
+        assertTrue(joinedNonBlind.canDuplicateSetup())
+
+        val joinedBlind = plannedSession().copy(origin = SessionOrigin.JOINED, blind = true)
+        assertFalse(joinedBlind.canDuplicateSetup())
+
+        val doneUnrevealedBlind = plannedSession().copy(status = SessionStatus.DONE, blind = true, revealedAtMs = null)
+        assertFalse(doneUnrevealedBlind.canDuplicateSetup())
+
+        val doneRevealedBlind = doneUnrevealedBlind.copy(revealedAtMs = 999L)
+        assertTrue(doneRevealedBlind.canDuplicateSetup())
+
+        val empty = plannedSession().copy(plan = CuppingPlan(cupSizeMl = 200, cupCount = 0, coffees = emptyList()))
+        assertFalse(empty.canDuplicateSetup())
+    }
+
+    @Test
+    fun duplicate_draft_copies_fields_and_avoids_doubling_copy_suffix() {
+        val original = SavedSession(
+            id = "s-1",
+            createdAtMs = 100L,
+            plan = CuppingPlan(
+                cupSizeMl = 180,
+                cupCount = 2,
+                coffees = listOf(
+                    CoffeeEntry(name = "Ethiopia Guji", label = "A", colorArgb = CupColors.palette[1]),
+                    CoffeeEntry(name = "Kenya Nyeri", label = "B", colorArgb = CupColors.palette[2]),
+                ),
+                sessionName = "Morning Table",
+                blind = true,
+            ),
+            status = SessionStatus.PLANNED,
+            blind = true,
+        )
+        val draft = original.toDuplicateDraft()
+        assertEquals(180, draft.cupSizeMl)
+        assertEquals(2, draft.cupCount)
+        assertEquals(CuppingDraft.MAX_CUPS, draft.coffees.size)
+        assertEquals("Ethiopia Guji", draft.coffees[0].name)
+        assertEquals("A", draft.coffees[0].label)
+        assertEquals("Morning Table (copy)", draft.sessionName)
+        assertTrue(draft.blind)
+
+        assertEquals("Morning Table (copy)", duplicateSessionName("Morning Table (copy)"))
+        assertEquals("", duplicateSessionName("   "))
+        assertTrue(duplicateSessionName("A".repeat(40)).length <= 40)
     }
 }

@@ -13,10 +13,13 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -24,8 +27,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,8 +36,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.WeakHashMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -123,24 +130,43 @@ private fun Context.stepVibrator(): Vibrator? =
         getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
+private val keepScreenOnCounts = WeakHashMap<View, Int>()
+
 @Composable
 actual fun PlatformKeepScreenOn() {
     val view = LocalView.current
-    DisposableEffect(Unit) {
+    DisposableEffect(view) {
+        val next = (keepScreenOnCounts[view] ?: 0) + 1
+        keepScreenOnCounts[view] = next
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        onDispose {
+            val remaining = (keepScreenOnCounts[view] ?: 1) - 1
+            if (remaining <= 0) {
+                keepScreenOnCounts.remove(view)
+                view.keepScreenOn = false
+            } else {
+                keepScreenOnCounts[view] = remaining
+            }
+        }
     }
 }
 
 @Composable
 actual fun PlatformQrImage(content: String, modifier: Modifier) {
-    val qr = remember(content) { qrBitmap(content) }
-    Image(
-        bitmap = qr.asImageBitmap(),
-        contentDescription = "QR code",
-        contentScale = ContentScale.Fit,
-        modifier = modifier,
-    )
+    val qr by produceState<Bitmap?>(initialValue = null, content) {
+        value = withContext(Dispatchers.Default) { qrBitmap(content) }
+    }
+    val bitmap = qr
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "QR code",
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+        )
+    } else {
+        Box(modifier = modifier)
+    }
 }
 
 /** Renders the QR with a built-in quiet zone, black on white. */
@@ -171,7 +197,7 @@ private class AndroidShareActions(private val context: Context) : ShareActions {
     override fun copyText(text: String) {
         val clipboard =
             context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("CofCup", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Cup 'n Log", text))
     }
 
     override fun shareText(text: String, title: String) {
@@ -208,11 +234,24 @@ actual fun rememberPlatformVersionInfo(): Pair<String, String> {
 @Composable
 actual fun PlatformCameraPreview(vm: CuppingViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var cameraGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED,
         )
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cameraGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -225,19 +264,22 @@ actual fun PlatformCameraPreview(vm: CuppingViewModel) {
         ScannerView(vm)
     } else {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 2.dp,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Camera access is needed to scan a code.",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(onClick = {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
-                }) { Text("Allow camera") }
+                FilledTonalButton(
+                    onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Allow camera") }
             }
         }
     }
@@ -282,12 +324,18 @@ private fun ScannerView(vm: CuppingViewModel) {
             barcodeView.pause()
         }
     }
-    AndroidView(
-        factory = { barcodeView },
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f),
-    )
+    ) {
+        AndroidView(
+            factory = { barcodeView },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -305,9 +353,21 @@ actual fun rememberPlatformPermissionsLauncher(
 @Composable
 actual fun rememberArePermissionsGranted(permissions: List<String>): Boolean {
     val context = LocalContext.current
-    return permissions.all {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    fun checkAll(): Boolean = permissions.all {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
+    var granted by remember(permissions, context) { mutableStateOf(checkAll()) }
+    DisposableEffect(lifecycleOwner, permissions, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                granted = checkAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return granted
 }
 
 /** Android: full-width dialog whose window does not pan/resize with the IME. */

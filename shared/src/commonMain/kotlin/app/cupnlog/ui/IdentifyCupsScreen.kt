@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,7 +48,9 @@ import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SensoryLexicon
+import app.cupnlog.ui.components.BottomActionBar
 import app.cupnlog.ui.components.ConfirmDialog
+import app.cupnlog.ui.components.SectionEyebrow
 import app.cupnlog.ui.components.SwatchCircle
 
 /**
@@ -87,6 +90,16 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
     val remainingPos = (0 until cupCount).firstOrNull { it !in assigned.keys }
     val remainingCoffee = session.plan.coffees.indices.firstOrNull { it !in assigned.values }
 
+    val autoFillTarget = if (cupCount > 1 && assigned.size == cupCount - 1) {
+        if (remainingPos != null && remainingCoffee != null) {
+            remainingPos to remainingCoffee
+        } else {
+            null
+        }
+    } else {
+        null
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -97,6 +110,36 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
                     }
                 },
             )
+        },
+        bottomBar = {
+            BottomActionBar {
+                if (autoFillTarget != null) {
+                    FilledTonalButton(
+                        onClick = { vm.assignCupToCoffee(autoFillTarget.first, autoFillTarget.second) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                    ) {
+                        Text("Auto-fill final cup", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                Button(
+                    onClick = { confirmMatchDialog = true },
+                    enabled = complete,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                ) {
+                    Text(
+                        if (alreadyRevealed) "Save matching" else "Confirm & reveal",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
         },
     ) { innerPadding ->
         Column(
@@ -111,13 +154,11 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
                     "position that cup was in.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 10.dp),
+                modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
             )
-            Text(
+            SectionEyebrow(
                 "${assigned.size} of $cupCount identified",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
             )
             repeat(cupCount) { position ->
                 CupAssignRow(
@@ -129,38 +170,7 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            val autoFillTarget = if (cupCount > 1 && assigned.size == cupCount - 1) {
-                if (remainingPos != null && remainingCoffee != null) {
-                    remainingPos to remainingCoffee
-                } else {
-                    null
-                }
-            } else {
-                null
-            }
-            if (autoFillTarget != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                FilledTonalButton(
-                    onClick = { vm.assignCupToCoffee(autoFillTarget.first, autoFillTarget.second) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Auto-fill final cup", fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Button(
-                onClick = { confirmMatchDialog = true },
-                enabled = complete,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-            ) {
-                Text(
-                    if (alreadyRevealed) "Save matching" else "Confirm & reveal",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
@@ -300,11 +310,20 @@ private fun CupAssignRow(
                     )
                 }
             }
-            IconButton(onClick = onClear, enabled = assignedCoffee != null) {
+            if (assignedCoffee != null) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear assignment",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
                 Icon(
-                    Icons.Default.Close,
-                    contentDescription = if (assignedCoffee != null) "Clear assignment" else null,
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
             }
         }

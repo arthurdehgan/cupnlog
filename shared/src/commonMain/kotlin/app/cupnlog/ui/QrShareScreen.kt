@@ -7,11 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -19,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.cupnlog.ui.components.BottomActionBar
 
 /**
  * Phase 4 QR fallback surface. The collect/send screens show only a button;
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrShareScreen(vm: CuppingViewModel, screen: Screen.QrShare) {
+    PlatformKeepScreenOn()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -39,6 +43,19 @@ fun QrShareScreen(vm: CuppingViewModel, screen: Screen.QrShare) {
                     }
                 },
             )
+        },
+        bottomBar = {
+            BottomActionBar {
+                FilledTonalButton(
+                    onClick = { vm.handleBack() },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    Text("Done", fontWeight = FontWeight.SemiBold)
+                }
+            }
         },
     ) { innerPadding ->
         Column(
@@ -54,12 +71,7 @@ fun QrShareScreen(vm: CuppingViewModel, screen: Screen.QrShare) {
                 title = screen.title,
                 subtitle = screen.subtitle,
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = { vm.handleBack() },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Done") }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
