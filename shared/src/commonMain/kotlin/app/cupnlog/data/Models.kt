@@ -23,18 +23,24 @@ data class CoffeeEntry(
     }
 }
 
-/** Eight distinct colours, one per possible coffee, used to mark the cups. */
+/** Eight distinct ACME-inspired ceramic glaze colours used to mark the cups. */
 object CupColors {
-    val palette: List<Long> = listOf(
-        0xFFFF5252L, // red
-        0xFFFF9800L, // orange
-        0xFFFFD740L, // yellow
-        0xFF43A047L, // green
-        0xFF26A69AL, // teal
-        0xFF42A5F5L, // blue
-        0xFFAB47BCL, // purple
-        0xFFF06292L, // pink
+    val glazes: List<Pair<Long, String>> = listOf(
+        0xFF737B82L to "Dolphin Grey",
+        0xFFC83E37L to "Rata Red",
+        0xFFD67124L to "Cascara",
+        0xFFC9971CL to "Honey",
+        0xFF3D8050L to "Feijoa Green",
+        0xFF257D7BL to "Kokako Teal",
+        0xFF3568ADL to "Weka Blue",
+        0xFF844D99L to "Plum",
     )
+
+    val palette: List<Long> = glazes.map { it.first }
+
+    private val namesByColor: Map<Long, String> = glazes.toMap()
+
+    fun glazeName(colorArgb: Long): String = namesByColor[colorArgb] ?: "Custom"
 
     fun defaultCoffees(count: Int = palette.size): List<CoffeeEntry> =
         palette.take(count).mapIndexed { index, color ->
@@ -63,7 +69,7 @@ data class CuppingDraft(
 
     companion object {
         const val DEFAULT_CUP_SIZE = 200
-        const val DEFAULT_CUP_COUNT = 4
+        const val DEFAULT_CUP_COUNT = 2
         const val MIN_CUP_SIZE = 100
         const val MAX_CUP_SIZE = 400
         const val MIN_CUPS = 1
@@ -254,6 +260,8 @@ data class SavedSession(
     val sessionRef: String = "",
     /** All participants' ratings keyed by raterId (see [CupRating.raterId]). */
     val ratings: List<CupRating> = emptyList(),
+    /** Whether a planned setup is pinned to the top of Home. */
+    val pinned: Boolean = false,
 ) {
     /** Stable event id carried by shares: own row id, or the host id on a joined copy. */
     val sharedSessionId: String

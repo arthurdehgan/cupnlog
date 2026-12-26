@@ -188,4 +188,23 @@ class RatingAverageTest {
             grouped.single().second.map { it.id },
         )
     }
+
+    @Test
+    fun overallSpread_and_formatSpreadLabel_cover_all_consensus_buckets() {
+        assertNull(RatingAverages.overallSpread(emptyList()))
+        assertNull(RatingAverages.overallSpread(overalls(null, null)))
+        assertNull(RatingAverages.formatSpreadLabel(overalls(null)))
+
+        assertEquals(8 to 8, RatingAverages.overallSpread(overalls(8)))
+        assertEquals("Overall 8", RatingAverages.formatSpreadLabel(overalls(8)))
+
+        assertEquals(9 to 9, RatingAverages.overallSpread(overalls(9, 9, null)))
+        assertEquals("9\u20139 (Unanimous)", RatingAverages.formatSpreadLabel(overalls(9, 9)))
+
+        assertEquals(8 to 9, RatingAverages.overallSpread(overalls(8, 9, 9)))
+        assertEquals("8\u20139 (Tight)", RatingAverages.formatSpreadLabel(overalls(8, 9, 9)))
+
+        assertEquals(6 to 9, RatingAverages.overallSpread(overalls(6, 8, 9)))
+        assertEquals("6\u20139 (Split)", RatingAverages.formatSpreadLabel(overalls(6, 8, 9)))
+    }
 }

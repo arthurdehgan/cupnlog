@@ -39,4 +39,25 @@ class CupColorsTest {
         val coffees = CupColors.defaultCoffees(4)
         assertEquals(listOf("1", "2", "3", "4"), coffees.map { it.label })
     }
+
+    @Test
+    fun acme_glaze_palette_includes_dolphin_grey_and_names() {
+        assertEquals(0xFF737B82L, CupColors.palette.first())
+        assertEquals("Dolphin Grey", CupColors.glazeName(0xFF737B82L))
+        assertEquals("Rata Red", CupColors.glazeName(0xFFC83E37L))
+        assertEquals("Cascara", CupColors.glazeName(0xFFD67124L))
+        assertEquals("Honey", CupColors.glazeName(0xFFC9971CL))
+        assertEquals("Feijoa Green", CupColors.glazeName(0xFF3D8050L))
+        assertEquals("Kokako Teal", CupColors.glazeName(0xFF257D7BL))
+        assertEquals("Weka Blue", CupColors.glazeName(0xFF3568ADL))
+        assertEquals("Plum", CupColors.glazeName(0xFF844D99L))
+        assertEquals("Custom", CupColors.glazeName(0xFF000000L))
+    }
+
+    @Test
+    fun default_draft_starts_with_two_cups() {
+        assertEquals(2, CuppingDraft.DEFAULT_CUP_COUNT)
+        assertEquals(2, CuppingDraft().cupCount)
+        assertEquals(2, CuppingDraft().toPlan().coffees.size)
+    }
 }

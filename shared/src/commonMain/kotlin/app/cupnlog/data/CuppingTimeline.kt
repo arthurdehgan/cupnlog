@@ -18,6 +18,10 @@ data class CuppingStep(
     val startSec: Long,
     /** When this step ends, in seconds; null for the final "done" state. */
     val endSec: Long?,
+    /** Approximate slurry temperature cue shown beside the step progress bar. */
+    val tempHint: String = "",
+    /** Attributes surfaced as inline collapsible rating cards during this step. */
+    val suggestedFields: List<RatingField> = emptyList(),
 ) {
     val isLast: Boolean get() = endSec == null
 }
@@ -50,6 +54,8 @@ object CuppingTimeline {
                 "Then leave everything undisturbed while the crust forms.",
             startSec = 0L,
             endSec = STEEP_SECONDS,
+            tempHint = "~93 \u00b0C",
+            suggestedFields = emptyList(),
         ),
         CuppingStep(
             title = "Break the crust",
@@ -60,6 +66,8 @@ object CuppingTimeline {
                 "while the grounds sink back before you skim.",
             startSec = STEEP_SECONDS,
             endSec = BREAK_END_SECONDS,
+            tempHint = "~86 \u00b0C",
+            suggestedFields = listOf(RatingField.AROMA),
         ),
         CuppingStep(
             title = "Clean the top of the cup",
@@ -68,6 +76,8 @@ object CuppingTimeline {
                 "Then let the coffee cool down for the first cupping round.",
             startSec = BREAK_END_SECONDS,
             endSec = CLEAN_END_SECONDS,
+            tempHint = "~78 \u00b0C",
+            suggestedFields = emptyList(),
         ),
         CuppingStep(
             title = "First cupping round",
@@ -77,6 +87,12 @@ object CuppingTimeline {
                 "samples.",
             startSec = CLEAN_END_SECONDS,
             endSec = ROUND1_END_SECONDS,
+            tempHint = "~70 \u00b0C",
+            suggestedFields = listOf(
+                RatingField.FLAVOR,
+                RatingField.MOUTHFEEL,
+                RatingField.AFTERTASTE,
+            ),
         ),
         CuppingStep(
             title = "Second cupping round",
@@ -85,6 +101,11 @@ object CuppingTimeline {
                 "start to show. Note what changes compared to the first round.",
             startSec = ROUND1_END_SECONDS,
             endSec = ROUND2_END_SECONDS,
+            tempHint = "~58 \u00b0C",
+            suggestedFields = listOf(
+                RatingField.ACIDITY,
+                RatingField.SWEETNESS,
+            ),
         ),
         CuppingStep(
             title = "Optional third cupping round",
@@ -92,6 +113,11 @@ object CuppingTimeline {
                 "where faint flaws and the final aftertaste show up most clearly.",
             startSec = ROUND2_END_SECONDS,
             endSec = ROUND3_END_SECONDS,
+            tempHint = "Room temp",
+            suggestedFields = listOf(
+                RatingField.FLAVOR,
+                RatingField.OVERALL,
+            ),
         ),
         CuppingStep(
             title = "Done",
@@ -99,6 +125,8 @@ object CuppingTimeline {
                 "each cup by its colour and number. The session has been saved to your history.",
             startSec = ROUND3_END_SECONDS,
             endSec = null,
+            tempHint = "Complete",
+            suggestedFields = emptyList(),
         ),
     )
 

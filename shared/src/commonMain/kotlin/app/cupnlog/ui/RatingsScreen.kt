@@ -1,7 +1,9 @@
 package app.cupnlog.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,18 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -28,6 +29,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +37,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,10 +48,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.CuppingMath
@@ -64,7 +66,6 @@ import app.cupnlog.data.descriptorsFor
 import app.cupnlog.data.isRated
 import app.cupnlog.data.scoreFor
 import app.cupnlog.ui.components.AttributeQualityDialog
-import app.cupnlog.ui.components.AttributeQualityPicker
 import app.cupnlog.ui.components.DescriptorChipRow
 import app.cupnlog.ui.components.FlavorWheelPickerDialog
 import app.cupnlog.ui.components.LiveSessionModeSwitcher
@@ -72,20 +73,9 @@ import app.cupnlog.ui.components.ScorePickerBar
 import app.cupnlog.ui.components.SwatchCircle
 
 /**
- * Per-cup ratings, reachable from the live session's top Timeline | Rate switcher.
- * Rating is optional and never gates Done; edits live in the view model and are
- * persisted at Done (or on leaving this screen after Done).
- *
- * Two entry modes, toggled with filter chips and defaulting to "By category" at
- * the start of each session:
- *  - By category: tap a category, score all cups side by side for that attribute.
- *  - By cup: tap a cup, score all its categories with 1–10 score pills.
- *
- * Blind sessions render positions only ("Cup N"), with no names, colours or
- * labels anywhere (see `Blind.kt`); the session shell keeps chimes, keep-screen-on
- * and the Done save active while this screen is on top.
+ * Full Scorecard for a live or just-finished session, reachable via the top
+ * `Timeline | Scorecard` or `Summary | Scorecard` switcher.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RatingsScreen(vm: CuppingViewModel) {
     val live by vm.live.collectAsState()
@@ -93,56 +83,163 @@ fun RatingsScreen(vm: CuppingViewModel) {
     val ratings by vm.myRatings.collectAsState()
     val ratingMode by vm.ratingMode.collectAsState()
     val scaQualityTerms by vm.scaQualityTerms.collectAsState()
+    val history by vm.history.collectAsState()
     val session = live
 
-    // Reachable only while a session with cups exists; recover otherwise.
     if (session == null || session.plan.cupCount == 0) {
         LaunchedEffect(Unit) { vm.handleBack() }
         return
     }
 
-    val plan = session.plan
+    val savedRow = history.firstOrNull { it.id == session.savedSessionId }
+    val blindHidden = session.plan.blind && savedRow?.revealedAtMs == null
+    val effectivePlan = if (savedRow != null) {
+        session.plan.copy(coffees = savedRow.plan.coffees)
+    } else {
+        session.plan
+    }
     val elapsedSec = elapsedMs / 1000
-    val current = CuppingTimeline.stepAt(elapsedSec)
-    var editingCup by remember { mutableStateOf<Int?>(null) }
-    // The entry mode itself lives in the view model (session-scoped). The
-    // expanded category is screen-local: returning re-collapses the list.
+    val currentStep = CuppingTimeline.stepAt(elapsedSec)
+
+    ScorecardScaffold(
+        title = "Scorecard",
+        plan = effectivePlan,
+        blindHidden = blindHidden,
+        ratings = ratings,
+        ratingMode = ratingMode,
+        showScaTerms = scaQualityTerms,
+        showLiveSwitcher = true,
+        finished = session.finished,
+        isGuest = session.isGuest,
+        guestRoundIndex = session.guestRoundIndex,
+        elapsedSec = elapsedSec,
+        currentStep = currentStep,
+        bannerText = null,
+        showSaveButton = session.finished,
+        onBack = { vm.handleBack() },
+        onOpenSettings = { vm.openSettings(Screen.Ratings) },
+        onSelectMode = { vm.setRatingMode(it) },
+        onScore = { cup, field, value -> vm.setCupRatingScore(cup, field, value) },
+        onToggleDescriptor = { cup, field, id -> vm.toggleCupDescriptor(cup, field, id) },
+        onSetDescriptors = { cup, field, ids -> vm.setCupDescriptors(cup, field, ids) },
+        onClearCup = { vm.clearCupRating(it) },
+        onSave = { vm.handleBack() },
+    )
+}
+
+/**
+ * Post-session Scorecard for editing this device's own ratings on a completed
+ * session from History Detail (`Edit mine`).
+ */
+@Composable
+fun EditSavedRatingsScreen(vm: CuppingViewModel, sessionId: String) {
+    val history by vm.history.collectAsState()
+    val ratings by vm.editingSavedRatings.collectAsState()
+    val ratingMode by vm.ratingMode.collectAsState()
+    val scaQualityTerms by vm.scaQualityTerms.collectAsState()
+    val session = history.firstOrNull { it.id == sessionId }
+
+    if (session == null || session.plan.cupCount == 0) {
+        LaunchedEffect(Unit) { vm.handleBack() }
+        return
+    }
+
+    val blindHidden = session.blind && session.revealedAtMs == null
+    val cupCount = session.plan.cupCount
+
+    ScorecardScaffold(
+        title = "Scorecard",
+        plan = session.plan,
+        blindHidden = blindHidden,
+        ratings = ratings,
+        ratingMode = ratingMode,
+        showScaTerms = scaQualityTerms,
+        showLiveSwitcher = false,
+        finished = true,
+        isGuest = false,
+        guestRoundIndex = 0,
+        elapsedSec = 0L,
+        currentStep = CuppingTimeline.steps.last(),
+        bannerText = "Editing saved ratings",
+        showSaveButton = true,
+        onBack = { vm.handleBack() },
+        onOpenSettings = { vm.openSettings(Screen.EditSavedRatings(sessionId)) },
+        onSelectMode = { vm.setRatingMode(it) },
+        onScore = { cup, field, value -> vm.setSavedRatingScore(cupCount, cup, field, value) },
+        onToggleDescriptor = { cup, field, id -> vm.toggleSavedRatingDescriptor(cupCount, cup, field, id) },
+        onSetDescriptors = { cup, field, ids -> vm.setSavedRatingDescriptors(cupCount, cup, field, ids) },
+        onClearCup = { vm.clearSavedRating(it) },
+        onSave = { vm.saveEditedRatings(sessionId) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScorecardScaffold(
+    title: String,
+    plan: CuppingPlan,
+    blindHidden: Boolean,
+    ratings: Map<Int, CupRating>,
+    ratingMode: RatingMode,
+    showScaTerms: Boolean,
+    showLiveSwitcher: Boolean,
+    finished: Boolean,
+    isGuest: Boolean,
+    guestRoundIndex: Int,
+    elapsedSec: Long,
+    currentStep: CuppingStep,
+    bannerText: String?,
+    showSaveButton: Boolean,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectMode: (RatingMode) -> Unit,
+    onScore: (cup: Int, field: RatingField, value: Int?) -> Unit,
+    onToggleDescriptor: (cup: Int, field: RatingField, id: String) -> Unit,
+    onSetDescriptors: (cup: Int, field: RatingField, ids: List<String>) -> Unit,
+    onClearCup: (cup: Int) -> Unit,
+    onSave: () -> Unit,
+) {
+    var selectedCup by rememberSaveable { mutableStateOf(0) }
+    val safeCup = selectedCup.coerceIn(0, (plan.cupCount - 1).coerceAtLeast(0))
     var expandedField by rememberSaveable { mutableStateOf<String?>(null) }
     var descriptorTarget by remember { mutableStateOf<Pair<Int, RatingField>?>(null) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Rate the cups") },
+                title = { Text(title) },
                 navigationIcon = {
-                    IconButton(onClick = { vm.handleBack() }) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { vm.openSettings(Screen.Ratings) }) {
+                    IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 },
             )
         },
         bottomBar = {
-            // After Done, surface an explicit Save CTA so editing post-session
-            // ratings has a clear confirmation; mid-session edits stay live in
-            // the VM and the top Timeline | Rate switcher handles navigation.
-            if (session.finished) {
-                Surface(tonalElevation = 3.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Button(
-                            onClick = { vm.handleBack() },
-                            modifier = Modifier.fillMaxWidth(),
+            if (showSaveButton) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
                         ) {
-                            Text("Save ratings")
+                            Button(
+                                onClick = onSave,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                            ) {
+                                Text("Save ratings", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -153,116 +250,190 @@ fun RatingsScreen(vm: CuppingViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LiveSessionModeSwitcher(
-                isRatingTab = true,
-                finished = session.finished,
-                onSelectTimeline = { vm.handleBack() },
-                onSelectRate = {},
-                timelineLabel = if (session.isGuest) "Guide" else "Timeline",
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            // Cupping complete: no "Current step" and no clock any more;
-            // the timer stopped when Done was reached.
-            if (!session.finished) {
-                if (session.isGuest) {
+            if (showLiveSwitcher) {
+                LiveSessionModeSwitcher(
+                    isRatingTab = true,
+                    finished = finished,
+                    onSelectTimeline = onBack,
+                    onSelectRate = {},
+                    timelineLabel = if (isGuest) "Guide" else "Timeline",
+                )
+            }
+
+            if (bannerText != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = bannerText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
+            if (!finished) {
+                if (isGuest) {
                     val stages = CuppingTimeline.guestStages
-                    val safeIndex = session.guestRoundIndex.coerceIn(0, stages.lastIndex)
+                    val safeIndex = guestRoundIndex.coerceIn(0, stages.lastIndex)
                     GuestRoundBanner(
                         stage = stages[safeIndex],
                         stepNumber = safeIndex + 1,
                         totalSteps = stages.size,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                } else if (!current.isLast) {
-                    CompactTimerCard(elapsedSec = elapsedSec, current = current)
-                    Spacer(modifier = Modifier.height(8.dp))
+                } else if (!currentStep.isLast) {
+                    CompactTimerCard(elapsedSec = elapsedSec, current = currentStep)
                 }
             }
-            // Rating entry mode. The choice is session-scoped VM state, so
-            // it survives leaving and re-entering this screen; both modes
-            // edit the same view-model ratings.
+
             val modeChipColors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FilterChip(
-                    selected = ratingMode == RatingMode.BY_CATEGORY,
-                    onClick = {
-                        vm.setRatingMode(RatingMode.BY_CATEGORY)
-                        expandedField = null
+                    selected = ratingMode == RatingMode.BY_CUP,
+                    onClick = { onSelectMode(RatingMode.BY_CUP) },
+                    label = {
+                        Text(
+                            RatingMode.BY_CUP.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
                     },
-                    label = { Text(RatingMode.BY_CATEGORY.label) },
                     colors = modeChipColors,
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
-                    selected = ratingMode == RatingMode.BY_CUP,
-                    onClick = { vm.setRatingMode(RatingMode.BY_CUP) },
-                    label = { Text(RatingMode.BY_CUP.label) },
+                    selected = ratingMode == RatingMode.BY_CATEGORY,
+                    onClick = {
+                        onSelectMode(RatingMode.BY_CATEGORY)
+                        expandedField = null
+                    },
+                    label = {
+                        Text(
+                            RatingMode.BY_CATEGORY.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    },
                     colors = modeChipColors,
                     modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                if (ratingMode == RatingMode.BY_CUP) {
-                    "Tap a cup to score it."
-                } else {
-                    "Tap a category to compare all cups. Tap a selected score again to clear it."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+
             if (ratingMode == RatingMode.BY_CUP) {
-                repeat(plan.cupCount) { cup ->
-                    CupRow(
-                        cup = cup,
-                        plan = plan,
-                        rating = ratings[cup],
-                        onClick = { editingCup = cup },
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                PinnedCupSwitcherRow(
+                    plan = plan,
+                    blindHidden = blindHidden,
+                    selectedCup = safeCup,
+                    ratings = ratings,
+                    onSelectCup = { selectedCup = it },
+                )
+
+                val rating = ratings[safeCup]
+                val cupLabelForA11y = if (blindHidden) {
+                    "Cup ${safeCup + 1}"
+                } else {
+                    plan.coffees.getOrNull(safeCup)?.displayName ?: "Cup ${safeCup + 1}"
+                }
+
+                RatingField.entries
+                    .filter { it != RatingField.OVERALL }
+                    .forEach { field ->
+                        InlineAttributeCard(
+                            field = field,
+                            score = rating?.scoreFor(field),
+                            descriptors = rating?.descriptorsFor(field).orEmpty(),
+                            cupLabelForA11y = cupLabelForA11y,
+                            onScore = { onScore(safeCup, field, it) },
+                            onOpenDescriptors = { descriptorTarget = safeCup to field },
+                            onRemoveDescriptor = { onToggleDescriptor(safeCup, field, it) },
+                        )
+                    }
+
+                // Overall is strictly manual and displayed in its own primary-bordered card.
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Overall (Manual)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = rating?.overall?.let { "$it / 10" } ?: "- / 10",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        ScorePickerBar(
+                            value = rating?.overall,
+                            onValueChange = { onScore(safeCup, RatingField.OVERALL, it) },
+                            labelForAccessibility = "Overall for $cupLabelForA11y",
+                        )
+                    }
+                }
+
+                if (rating?.isRated == true) {
+                    OutlinedButton(
+                        onClick = { onClearCup(safeCup) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Clear rating for $cupLabelForA11y")
+                    }
                 }
             } else {
-                RatingField.entries.filter { it != RatingField.DRY_AROMA }.forEach { field ->
+                Text(
+                    "Tap a category to compare all cups. Tap a selected score again to clear it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                RatingField.entries.forEach { field ->
                     CategoryRow(
                         plan = plan,
+                        blindHidden = blindHidden,
                         field = field,
                         ratings = ratings,
                         expanded = expandedField == field.name,
                         onToggle = {
-                            expandedField =
-                                if (expandedField == field.name) null else field.name
+                            expandedField = if (expandedField == field.name) null else field.name
                         },
-                        onScore = { cup, value -> vm.setCupRatingScore(cup, field, value) },
+                        onScore = { cup, value -> onScore(cup, field, value) },
                         onEditDescriptors = { cup -> descriptorTarget = cup to field },
+                        onRemoveDescriptor = { cup, id -> onToggleDescriptor(cup, field, id) },
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
 
-    editingCup?.let { cup ->
-        CupRatingEditor(
-            vm = vm,
-            plan = plan,
-            cup = cup,
-            rating = ratings[cup],
-            elapsedSec = elapsedSec,
-            current = current,
-            isGuest = session.isGuest,
-            guestRoundIndex = session.guestRoundIndex,
-            finished = session.finished,
-            showScaTerms = scaQualityTerms,
-            onDismiss = { editingCup = null },
-        )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 
     descriptorTarget?.let { (cup, field) ->
@@ -271,16 +442,163 @@ fun RatingsScreen(vm: CuppingViewModel) {
             cup = cup,
             field = field,
             selectedIds = ratings[cup]?.descriptorsFor(field).orEmpty(),
-            showScaTerms = scaQualityTerms,
-            onToggle = { vm.toggleCupDescriptor(cup, field, it) },
-            onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
+            showScaTerms = showScaTerms,
+            onToggle = { onToggleDescriptor(cup, field, it) },
+            onClear = { onSetDescriptors(cup, field, emptyList()) },
             onDismiss = { descriptorTarget = null },
+            blindHidden = blindHidden,
         )
     }
 }
 
+@Composable
+private fun PinnedCupSwitcherRow(
+    plan: CuppingPlan,
+    blindHidden: Boolean,
+    selectedCup: Int,
+    ratings: Map<Int, CupRating>,
+    onSelectCup: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repeat(plan.cupCount) { cup ->
+            val coffee = plan.coffees.getOrNull(cup)
+            val rating = ratings[cup]
+            val isSelected = cup == selectedCup
+            val accentColor = if (blindHidden) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                Color(coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR)
+            }
+            Surface(
+                onClick = { onSelectCup(cup) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) accentColor else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.widthIn(min = 78.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (blindHidden) {
+                            SwatchCircle(
+                                colorArgb = CoffeeEntry.FALLBACK_COLOR,
+                                size = 18.dp,
+                            )
+                        } else {
+                            SwatchCircle(
+                                colorArgb = coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
+                                insideText = coffee?.displayLabel,
+                                size = 20.dp,
+                            )
+                        }
+                        Text(
+                            text = rating?.overall?.toString() ?: "-",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = if (blindHidden) {
+                            "Cup ${cup + 1}"
+                        } else {
+                            coffee?.displayName?.substringBefore(" ").orEmpty().ifBlank { "Cup ${cup + 1}" }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineAttributeCard(
+    field: RatingField,
+    score: Int?,
+    descriptors: List<String>,
+    cupLabelForA11y: String,
+    onScore: (Int?) -> Unit,
+    onOpenDescriptors: () -> Unit,
+    onRemoveDescriptor: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = field.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = score?.let { "$it / 10" } ?: "Not rated",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (score != null) FontWeight.Bold else FontWeight.Normal,
+                    color = if (score != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            ScorePickerBar(
+                value = score,
+                onValueChange = onScore,
+                labelForAccessibility = "${field.label} for $cupLabelForA11y",
+            )
+            if (SensoryLexicon.supportsDescriptors(field)) {
+                val promptLabel = if (SensoryLexicon.usesFlavorWheel(field)) {
+                    "Pick Flavour Wheel"
+                } else {
+                    "Pick ${field.label} quality"
+                }
+                DescriptorChipRow(
+                    selectedIds = descriptors,
+                    actionLabel = promptLabel,
+                    onActionClick = onOpenDescriptors,
+                    onRemove = onRemoveDescriptor,
+                )
+            }
+        }
+    }
+}
+
 /** Shared descriptor picker modal (Flavour Wheel or fixed-attribute quality dialog),
- *  strictly blind-safe and reused by both RatingsScreen and the guest guide. */
+ *  strictly blind-safe and reused across live timeline and scorecard screens. */
 @Composable
 internal fun DescriptorPickerModal(
     plan: CuppingPlan,
@@ -291,9 +609,10 @@ internal fun DescriptorPickerModal(
     onToggle: (String) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
+    blindHidden: Boolean = plan.blind,
 ) {
     val coffee = plan.coffees.getOrNull(cup)
-    val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
+    val cupTitle = if (blindHidden) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
     if (SensoryLexicon.usesFlavorWheel(field)) {
         FlavorWheelPickerDialog(
             field = field,
@@ -317,8 +636,6 @@ internal fun DescriptorPickerModal(
     }
 }
 
-/** Compact timer summary: the person rating sees where the session is without
- *  leaving the Ratings tab. */
 @Composable
 private fun CompactTimerCard(elapsedSec: Long, current: CuppingStep) {
     val next = CuppingTimeline.nextStep(current)
@@ -326,19 +643,14 @@ private fun CompactTimerCard(elapsedSec: Long, current: CuppingStep) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Current step",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
                     current.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                 )
                 next?.let {
                     Text(
@@ -351,55 +663,13 @@ private fun CompactTimerCard(elapsedSec: Long, current: CuppingStep) {
             }
             Text(
                 CuppingMath.formatClock(elapsedSec),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-/** Slim live timer strip kept pinned at the top of the full-screen per-cup
- *  editor so the countdown stays visible while scoring or picking descriptors. */
-@Composable
-private fun EditorTimerStrip(elapsedSec: Long, current: CuppingStep) {
-    val next = CuppingTimeline.nextStep(current)
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    current.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                next?.let {
-                    Text(
-                        "Next in ${CuppingMath.formatClock(CuppingTimeline.secondsUntil(elapsedSec, it))}",
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                CuppingMath.formatClock(elapsedSec),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
         }
     }
 }
 
-/** Slim clock-free round reminder for a guest rating a joined session. */
 @Composable
 private fun GuestRoundBanner(
     stage: GuestTastingStage,
@@ -410,7 +680,7 @@ private fun GuestRoundBanner(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -443,323 +713,6 @@ private fun GuestRoundBanner(
     }
 }
 
-/** Slim clock-free strip pinned at the top of the per-cup editor during a guest run. */
-@Composable
-private fun GuestRoundStrip(stage: GuestTastingStage) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            Text(
-                stage.title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                stage.focusLabel,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** One cup in the timeline order. Blind rows show "Cup N" with a neutral,
- *  label-less swatch; content descriptions carry no identity either. */
-@Composable
-private fun CupRow(cup: Int, plan: CuppingPlan, rating: CupRating?, onClick: () -> Unit) {
-    val coffee = plan.coffees.getOrNull(cup)
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (plan.blind) {
-                SwatchCircle(colorArgb = CoffeeEntry.FALLBACK_COLOR, size = 40.dp)
-            } else {
-                SwatchCircle(
-                    colorArgb = coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
-                    insideText = coffee?.displayLabel,
-                    size = 40.dp,
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (!plan.blind) {
-                    Text(
-                        "Position ${cup + 1}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (rating?.isRated == true) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Text(
-                        "Overall ${rating.overall ?: "-"}",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-            } else {
-                Text(
-                    "Not rated",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Full-screen per-cup editor: slim live timer strip, six informational 1–10
- * intensity bars with SCA/WCR quality descriptors, and the strictly manual
- * Overall (1–10). Tapping an unrated score sets it directly; tapping the
- * selected score clears it.
- */
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun CupRatingEditor(
-    vm: CuppingViewModel,
-    plan: CuppingPlan,
-    cup: Int,
-    rating: CupRating?,
-    elapsedSec: Long,
-    current: CuppingStep,
-    isGuest: Boolean,
-    guestRoundIndex: Int,
-    finished: Boolean,
-    showScaTerms: Boolean,
-    onDismiss: () -> Unit,
-) {
-    val coffee = plan.coffees.getOrNull(cup)
-    val cupTitle = if (plan.blind) "Cup ${cup + 1}" else coffee?.displayName ?: "Cup ${cup + 1}"
-    var wheelField by remember { mutableStateOf<RatingField?>(null) }
-    var expandedQualityFields by remember { mutableStateOf<Set<RatingField>>(emptySet()) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = platformDialogProperties(),
-    ) {
-        Scaffold(
-            modifier = Modifier.imePadding(),
-            topBar = {
-                Column {
-                    TopAppBar(
-                        title = { Text(cupTitle) },
-                        navigationIcon = {
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Default.Close, contentDescription = "Close")
-                            }
-                        },
-                    )
-                    if (!finished) {
-                        if (isGuest) {
-                            val stages = CuppingTimeline.guestStages
-                            val stage = stages[guestRoundIndex.coerceIn(0, stages.lastIndex)]
-                            GuestRoundStrip(stage = stage)
-                        } else if (!current.isLast) {
-                            EditorTimerStrip(elapsedSec = elapsedSec, current = current)
-                        }
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 20.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    "Attributes",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Dry aroma from preparation: " +
-                        (rating?.dryAroma?.let { "$it / 10" } ?: "not rated"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                val dryDescriptors = rating?.descriptorsFor(RatingField.DRY_AROMA).orEmpty()
-                if (dryDescriptors.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    DescriptorChipRow(selectedIds = dryDescriptors)
-                }
-                Text(
-                    "Tap a score to set intensity, or tap again to clear.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                )
-                RatingField.entries
-                    .filter { it != RatingField.DRY_AROMA && it != RatingField.OVERALL }
-                    .forEach { field ->
-                        val selectedDescriptors = rating?.descriptorsFor(field).orEmpty()
-                        AttributeScoreRow(
-                            label = field.label,
-                            value = rating?.scoreFor(field),
-                            onValueChange = { vm.setCupRatingScore(cup, field, it) },
-                        )
-                        if (SensoryLexicon.usesFlavorWheel(field)) {
-                            DescriptorChipRow(
-                                selectedIds = selectedDescriptors,
-                                actionLabel = if (selectedDescriptors.isEmpty()) "Flavour wheel" else "Edit",
-                                onActionClick = { wheelField = field },
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                        } else if (SensoryLexicon.supportsDescriptors(field)) {
-                            val isExpanded = field in expandedQualityFields
-                            if (!isExpanded) {
-                                DescriptorChipRow(
-                                    selectedIds = selectedDescriptors,
-                                    actionLabel = if (selectedDescriptors.isEmpty()) "Quality" else "Edit",
-                                    onActionClick = { expandedQualityFields = expandedQualityFields + field },
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            } else {
-                                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            "Quality descriptors",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TextButton(
-                                            onClick = { expandedQualityFields = expandedQualityFields - field },
-                                        ) {
-                                            Text("Done")
-                                        }
-                                    }
-                                    AttributeQualityPicker(
-                                        field = field,
-                                        selectedIds = selectedDescriptors,
-                                        onToggle = { vm.toggleCupDescriptor(cup, field, it) },
-                                        showScaTerms = showScaTerms,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    "Overall",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                AttributeScoreRow(
-                    label = "Overall",
-                    value = rating?.scoreFor(RatingField.OVERALL),
-                    onValueChange = { vm.setCupRatingScore(cup, RatingField.OVERALL, it) },
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.clearCupRating(cup) }) {
-                        Text("Clear rating")
-                    }
-                    Button(onClick = onDismiss) {
-                        Text("Done")
-                    }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-    }
-
-    wheelField?.let { field ->
-        FlavorWheelPickerDialog(
-            field = field,
-            cupTitle = cupTitle,
-            selectedIds = rating?.descriptorsFor(field).orEmpty(),
-            onToggle = { vm.toggleCupDescriptor(cup, field, it) },
-            onClear = { vm.setCupDescriptors(cup, field, emptyList()) },
-            onDismiss = { wheelField = null },
-            showScaTerms = showScaTerms,
-        )
-    }
-}
-
-@Composable
-private fun AttributeScoreRow(
-    label: String,
-    value: Int?,
-    onValueChange: (Int?) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                value?.let { "$it / 10" } ?: "Not rated",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (value != null) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (value != null) FontWeight.SemiBold else FontWeight.Normal,
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        ScorePickerBar(
-            value = value,
-            onValueChange = onValueChange,
-            labelForAccessibility = label,
-        )
-    }
-}
-
-/**
- * One category in "By category" mode (also reused on the guest tasting guide
- * for each round's suggested attributes). Collapsed, it shows the category
- * name and how many cups already have a score or descriptor; expanding reveals
- * one 1–10 score bar and quality picker per cup so a single attribute can be
- * compared across cups.
- */
 @Composable
 internal fun CategoryRow(
     plan: CuppingPlan,
@@ -769,14 +722,21 @@ internal fun CategoryRow(
     onToggle: () -> Unit,
     onScore: (cup: Int, value: Int?) -> Unit,
     onEditDescriptors: (cup: Int) -> Unit,
+    onRemoveDescriptor: ((cup: Int, id: String) -> Unit)? = null,
+    blindHidden: Boolean = plan.blind,
 ) {
     val ratedCount = (0 until plan.cupCount).count { cup ->
         val r = ratings[cup]
         r?.scoreFor(field) != null || r?.descriptorsFor(field)?.isNotEmpty() == true
     }
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(14.dp),
+        color = if (expanded) {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle),
@@ -788,7 +748,7 @@ internal fun CategoryRow(
             ) {
                 Text(
                     field.label,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
@@ -806,8 +766,9 @@ internal fun CategoryRow(
                     ) {
                         Text(
                             "$ratedCount/${plan.cupCount}",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -825,11 +786,11 @@ internal fun CategoryRow(
             }
             AnimatedVisibility(visible = expanded) {
                 Column(
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                 ) {
                     repeat(plan.cupCount) { cup ->
                         val coffee = plan.coffees.getOrNull(cup)
-                        val name = if (plan.blind) "Cup ${cup + 1}"
+                        val name = if (blindHidden) "Cup ${cup + 1}"
                         else coffee?.displayName ?: "Cup ${cup + 1}"
                         CategoryCupPicker(
                             name = name,
@@ -842,16 +803,15 @@ internal fun CategoryRow(
                             } else {
                                 null
                             },
+                            onRemoveDescriptor = onRemoveDescriptor?.let { cb -> { id -> cb(cup, id) } },
                             swatch = {
-                                // Blind rows keep the neutral, label-less swatch.
-                                if (plan.blind) {
-                                    SwatchCircle(CoffeeEntry.FALLBACK_COLOR, size = 32.dp)
+                                if (blindHidden) {
+                                    SwatchCircle(CoffeeEntry.FALLBACK_COLOR, size = 28.dp)
                                 } else {
                                     SwatchCircle(
-                                        colorArgb = coffee?.colorArgb
-                                            ?: CoffeeEntry.FALLBACK_COLOR,
+                                        colorArgb = coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
                                         insideText = coffee?.displayLabel,
-                                        size = 32.dp,
+                                        size = 28.dp,
                                     )
                                 }
                             },
@@ -863,8 +823,6 @@ internal fun CategoryRow(
     }
 }
 
-/** One cup's row inside an expanded category: swatch, name, score summary,
- *  full-width 1–10 score picker bar, and per-attribute quality chips. */
 @Composable
 private fun CategoryCupPicker(
     name: String,
@@ -873,9 +831,10 @@ private fun CategoryCupPicker(
     descriptors: List<String>,
     onValueChange: (Int?) -> Unit,
     onEditDescriptors: (() -> Unit)?,
+    onRemoveDescriptor: ((String) -> Unit)?,
     swatch: @Composable () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -884,7 +843,8 @@ private fun CategoryCupPicker(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 name,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -893,7 +853,7 @@ private fun CategoryCupPicker(
             Text(
                 value?.let { "$it / 10" } ?: "-",
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (value != null) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (value != null) FontWeight.Bold else FontWeight.Normal,
                 color = if (value != null) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -901,22 +861,19 @@ private fun CategoryCupPicker(
                 },
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         ScorePickerBar(
             value = value,
             onValueChange = onValueChange,
             labelForAccessibility = "${field.label} for $name",
         )
         if (onEditDescriptors != null) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             DescriptorChipRow(
                 selectedIds = descriptors,
-                actionLabel = if (descriptors.isEmpty()) {
-                    if (SensoryLexicon.usesFlavorWheel(field)) "Flavour wheel" else "Quality"
-                } else {
-                    "Edit"
-                },
+                actionLabel = if (SensoryLexicon.usesFlavorWheel(field)) "Pick Flavour Wheel" else "Pick ${field.label} quality",
                 onActionClick = onEditDescriptors,
+                onRemove = onRemoveDescriptor,
             )
         }
     }

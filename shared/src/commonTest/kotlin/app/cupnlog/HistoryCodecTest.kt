@@ -119,6 +119,25 @@ class HistoryCodecTest {
         assertTrue(!encoded.contains("blind"))
         assertTrue(!encoded.contains("origin"))
         assertTrue(!encoded.contains("ratings"))
+        assertTrue(!encoded.contains("pinned"))
+    }
+
+    @Test
+    fun pinned_flag_round_trips_and_defaults_false_for_legacy() {
+        val legacy = HistoryCodec.decode(legacyJson).single()
+        assertEquals(false, legacy.pinned)
+
+        val pinned = SavedSession(
+            id = "pin-1",
+            createdAtMs = 10L,
+            plan = app.cupnlog.data.CuppingPlan(cupSizeMl = 200, cupCount = 2, coffees = emptyList()),
+            status = SessionStatus.PLANNED,
+            pinned = true,
+        )
+        val encoded = HistoryCodec.encode(listOf(pinned))
+        assertTrue(encoded.contains("\"pinned\":true"))
+        val decoded = HistoryCodec.decode(encoded).single()
+        assertTrue(decoded.pinned)
     }
 
     @Test

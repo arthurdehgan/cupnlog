@@ -47,14 +47,17 @@ fun ScorePickerBar(
         for (score in 1..10) {
             val isSelected = value == score
             val isFilled = value != null && score < value
+            val isSpecialtyZone = score >= 6
             val containerColor = when {
                 isSelected -> MaterialTheme.colorScheme.primary
                 isFilled -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceVariant
+                isSpecialtyZone -> MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+                else -> MaterialTheme.colorScheme.surfaceContainer
             }
             val contentColor = when {
                 isSelected -> MaterialTheme.colorScheme.onPrimary
                 isFilled -> MaterialTheme.colorScheme.onPrimaryContainer
+                isSpecialtyZone -> MaterialTheme.colorScheme.onSurface
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Surface(
@@ -123,7 +126,7 @@ fun LiveSessionModeSwitcher(
                 modifier = Modifier.weight(1f),
             )
             SegmentTab(
-                label = "Rate",
+                label = "Scorecard",
                 selected = isRatingTab,
                 onClick = onSelectRate,
                 modifier = Modifier.weight(1f),

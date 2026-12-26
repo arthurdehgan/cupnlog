@@ -71,6 +71,7 @@ internal object HistoryCodec {
             hostName = obj.optString("hostName", ""),
             sessionRef = obj.optString("sessionRef", ""),
             ratings = decodeRatings(obj),
+            pinned = obj.optBoolean("pinned", false),
         )
     }.getOrNull()
 
@@ -178,6 +179,7 @@ internal object HistoryCodec {
         if (session.hostName.isNotBlank()) put("hostName", session.hostName)
         if (session.sessionRef.isNotBlank()) put("sessionRef", session.sessionRef)
         if (session.ratings.isNotEmpty()) put("ratings", encodeRatings(session.ratings))
+        if (session.pinned) put("pinned", true)
     }
 
     private fun encodeRatings(ratings: List<CupRating>): JsonArray = JsonArray(

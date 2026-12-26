@@ -159,11 +159,21 @@ fun SwatchCircle(
         contentAlignment = Alignment.Center,
     ) {
         if (insideText != null) {
+            val labelFontSize = when {
+                size < 22.dp -> 8.5.sp
+                size < 28.dp -> 10.sp
+                insideText.length >= 4 -> 10.5.sp
+                insideText.length == 3 -> 11.5.sp
+                else -> 13.sp
+            }
             Text(
                 text = insideText,
                 color = textColor,
-                fontSize = 14.sp,
+                fontSize = labelFontSize,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
             )
         }
     }

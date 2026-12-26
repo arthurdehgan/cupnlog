@@ -17,9 +17,9 @@ fun CuppingApp(vm: CuppingViewModel, onExitRequest: () -> Unit = {}) {
     when (val s = screen) {
         Screen.Home -> HomeScreen(vm)
         Screen.Setup -> SetupScreen(vm)
-        Screen.LabelCoffees -> LabelScreen(vm)
         Screen.LiveSession -> SessionScreen(vm)
         Screen.Ratings -> RatingsScreen(vm)
+        is Screen.EditSavedRatings -> EditSavedRatingsScreen(vm, s.sessionId)
         is Screen.Settings -> SettingsScreen(vm)
         Screen.History -> HistoryScreen(vm)
         // `screen` is a delegated property, so copy it into a local for a stable smart cast.

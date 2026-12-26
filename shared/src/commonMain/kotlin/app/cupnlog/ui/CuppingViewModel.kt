@@ -47,9 +47,9 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data object Setup : Screen
-    data object LabelCoffees : Screen
     data object LiveSession : Screen
     data object Ratings : Screen
+    data class EditSavedRatings(val sessionId: String) : Screen
 
     /** `returnTo` keeps `handleBack()` sensible: the gear on the live screens
      *  returns to the session, the one on Home returns to Home. */
@@ -131,7 +131,7 @@ enum class RatingMode(val label: String) {
     BY_CATEGORY("By category"),
 }
 
-private val DEFAULT_RATING_MODE = RatingMode.BY_CATEGORY
+private val DEFAULT_RATING_MODE = RatingMode.BY_CUP
 
 /** A session that has been set up but may not have started timing yet. */
 data class LiveSession(
@@ -201,6 +201,10 @@ class CuppingViewModel(
      */
     private val _myRatings = MutableStateFlow<Map<Int, CupRating>>(emptyMap())
     val myRatings: StateFlow<Map<Int, CupRating>> = _myRatings.asStateFlow()
+
+    /** Ratings edited from a completed saved session's detail screen. */
+    private val _editingSavedRatings = MutableStateFlow<Map<Int, CupRating>>(emptyMap())
+    val editingSavedRatings: StateFlow<Map<Int, CupRating>> = _editingSavedRatings.asStateFlow()
 
     /**
      * Which entry mode the Ratings screen was last left in ("Rate by category"
@@ -388,6 +392,71 @@ class CuppingViewModel(
         _draft.update { it.copy(cupCount = count.coerceIn(CuppingDraft.MIN_CUPS, CuppingDraft.MAX_CUPS)) }
     }
 
+    /** Appends one coffee using the first unused glaze and returns its index. */
+    fun addDraftCoffee(): Int {
+        var addedIndex = (_draft.value.cupCount - 1).coerceAtLeast(0)
+        _draft.update { draft ->
+            if (draft.cupCount >= CuppingDraft.MAX_CUPS) {
+                addedIndex = draft.cupCount - 1
+                return@update draft
+            }
+            val nextIdx = draft.cupCount
+            addedIndex = nextIdx
+            val active = draft.coffees.take(nextIdx)
+            val usedColors = active.mapTo(HashSet()) { it.colorArgb }
+            val chosenColor = CupColors.palette.firstOrNull { it !in usedColors }
+                ?: CupColors.palette[nextIdx % CupColors.palette.size]
+            val usedLabels = active.mapTo(HashSet()) { it.displayLabel.lowercase() }
+            val nextLabel = generateSequence(nextIdx + 1) { it + 1 }
+                .map { it.toString() }
+                .first { it.lowercase() !in usedLabels }
+            val newEntry = CoffeeEntry(
+                name = "",
+                label = nextLabel,
+                colorArgb = chosenColor,
+            )
+            val updatedCoffees = List(CuppingDraft.MAX_CUPS) { i ->
+                when {
+                    i < nextIdx -> draft.coffees[i]
+                    i == nextIdx -> newEntry
+                    else -> draft.coffees.getOrElse(i) {
+                        CoffeeEntry(
+                            label = (i + 1).toString(),
+                            colorArgb = CupColors.palette[i % CupColors.palette.size],
+                        )
+                    }
+                }
+            }
+            draft.copy(cupCount = nextIdx + 1, coffees = updatedCoffees)
+        }
+        return addedIndex
+    }
+
+    /** Removes the coffee at [index] and keeps coffees padded to MAX_CUPS. */
+    fun removeDraftCoffee(index: Int) {
+        _draft.update { draft ->
+            if (draft.cupCount <= CuppingDraft.MIN_CUPS || index !in 0 until draft.cupCount) {
+                return@update draft
+            }
+            val remainingActive = draft.coffees
+                .take(draft.cupCount)
+                .filterIndexed { i, _ -> i != index }
+            val usedColors = remainingActive.mapTo(HashSet()) { it.colorArgb }
+            val unusedColors = CupColors.palette.filter { it !in usedColors }
+            var colorCursor = 0
+            val rebuilt = buildList {
+                addAll(remainingActive)
+                while (size < CuppingDraft.MAX_CUPS) {
+                    val slotColor = unusedColors.getOrElse(colorCursor++) {
+                        CupColors.palette[size % CupColors.palette.size]
+                    }
+                    add(CoffeeEntry(name = "", label = (size + 1).toString(), colorArgb = slotColor))
+                }
+            }
+            draft.copy(cupCount = draft.cupCount - 1, coffees = rebuilt)
+        }
+    }
+
     fun setCoffeeName(index: Int, name: String) {
         _draft.update { draft ->
             draft.coffees.getOrNull(index) ?: return@update draft
@@ -487,6 +556,75 @@ class CuppingViewModel(
         _myRatings.update { it - cup }
     }
 
+    /** Opens the scorecard editor for this device's ratings on a completed saved session. */
+    fun openEditSavedRatings(sessionId: String) {
+        viewModelScope.launch {
+            val session = repository.sessions.first()
+                .firstOrNull { it.id == sessionId && it.status == SessionStatus.DONE && it.plan.cupCount > 0 }
+                ?: return@launch
+            val id = repository.getOrCreateMyId()
+            _editingSavedRatings.value = session.ratings
+                .filter { it.raterId == id }
+                .associateBy { it.cup }
+            _ratingMode.value = DEFAULT_RATING_MODE
+            _screen.value = Screen.EditSavedRatings(sessionId)
+        }
+    }
+
+    fun setSavedRatingScore(cupCount: Int, cup: Int, field: RatingField, value: Int?) {
+        if (cup !in 0 until cupCount) return
+        val bounded = value?.coerceIn(1, 10)
+        _editingSavedRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = "")).withScore(field, bounded)
+            if (updated.isRated) current + (cup to updated) else current - cup
+        }
+    }
+
+    fun toggleSavedRatingDescriptor(cupCount: Int, cup: Int, field: RatingField, id: String) {
+        if (cup !in 0 until cupCount) return
+        _editingSavedRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = ""))
+                .withToggledDescriptor(field, id)
+            if (updated.isRated) current + (cup to updated) else current - cup
+        }
+    }
+
+    fun setSavedRatingDescriptors(cupCount: Int, cup: Int, field: RatingField, ids: List<String>) {
+        if (cup !in 0 until cupCount) return
+        _editingSavedRatings.update { current ->
+            val updated = (current[cup] ?: CupRating(cup = cup, raterId = ""))
+                .withDescriptors(field, ids)
+            if (updated.isRated) current + (cup to updated) else current - cup
+        }
+    }
+
+    fun clearSavedRating(cup: Int) {
+        _editingSavedRatings.update { it - cup }
+    }
+
+    /** Persists edited saved-session ratings for this device, keeping all other raters intact. */
+    fun saveEditedRatings(sessionId: String) {
+        val snapshot = _editingSavedRatings.value
+        _editingSavedRatings.value = emptyMap()
+        _screen.value = Screen.SessionDetail(sessionId)
+        viewModelScope.launch {
+            val saved = repository.sessions.first().firstOrNull { it.id == sessionId }
+                ?: return@launch
+            val id = repository.getOrCreateMyId()
+            val name = repository.myName.first()
+            val mine = snapshot
+                .filterKeys { it in 0 until saved.plan.cupCount }
+                .entries.sortedBy { it.key }
+                .map { (cup, rating) -> rating.copy(cup = cup, raterId = id, rater = name) }
+                .filter { it.isRated }
+            val merged = saved.ratings
+                .filterNot { it.raterId == id }
+                .plus(mine)
+                .sortedBy { it.cup }
+            repository.save(saved.copy(ratings = merged))
+        }
+    }
+
     // ------------------------------------------------------------------
     // Blind identification (match cups to labels)
     // ------------------------------------------------------------------
@@ -556,10 +694,6 @@ class CuppingViewModel(
     // ------------------------------------------------------------------
     // Navigation
     // ------------------------------------------------------------------
-
-    fun openLabelCoffees() {
-        _screen.value = Screen.LabelCoffees
-    }
 
     /** "Set up cupping" on the home screen: a fresh setup, no planned row behind it.
      *  The draft is reset to the defaults: a stale draft from a saved-setup
@@ -631,10 +765,6 @@ class CuppingViewModel(
                 _screen.value = Screen.Home
                 true
             }
-            Screen.LabelCoffees -> {
-                _screen.value = Screen.Setup
-                true
-            }
             Screen.LiveSession -> {
                 val session = _live.value
                 val startedAndNotFinished =
@@ -662,6 +792,10 @@ class CuppingViewModel(
                 // save has already landed); otherwise nothing is written here.
                 persistMyRatingsIfFinished()
                 _screen.value = Screen.LiveSession
+                true
+            }
+            is Screen.EditSavedRatings -> {
+                saveEditedRatings(current.sessionId)
                 true
             }
             Screen.History -> {
@@ -724,7 +858,7 @@ class CuppingViewModel(
     // ------------------------------------------------------------------
 
     /** Enters the pre-pour Preparation screen for the current draft. */
-    fun startLiveSession(returnTo: Screen = Screen.LabelCoffees) {
+    fun startLiveSession(returnTo: Screen = Screen.Setup) {
         val current = _live.value
         val plannedId = editingPlannedSessionId
         if (current == null || current.startedAtMs == null) {
@@ -1226,6 +1360,16 @@ class CuppingViewModel(
 
     fun deleteSession(sessionId: String) {
         viewModelScope.launch { repository.delete(sessionId) }
+    }
+
+    /** Toggles whether a planned setup is pinned at the top of Home. */
+    fun togglePinSetup(sessionId: String) {
+        viewModelScope.launch {
+            val session = repository.sessions.first()
+                .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
+                ?: return@launch
+            repository.save(session.copy(pinned = !session.pinned))
+        }
     }
 
     // ------------------------------------------------------------------

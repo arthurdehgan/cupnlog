@@ -1,5 +1,7 @@
 package app.cupnlog.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Button
@@ -23,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -32,11 +38,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.ui.components.BlindCoffeeListCard
@@ -45,7 +53,7 @@ import app.cupnlog.ui.components.ComparisonCard
 import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.formatDateTime
 
-/** Read-only view of a saved session's coffee list, reachable from the history. */
+/** Detail view for a saved setup or completed session, reachable from History or Home. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
@@ -55,31 +63,41 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmReveal by remember { mutableStateOf(false) }
 
-    // The viewed session can disappear when deleted elsewhere.
     if (session == null) {
         LaunchedEffect(Unit) { vm.handleBack() }
         return
     }
 
     val planned = session.status == SessionStatus.PLANNED
-    // Same header rule as the History rows: the session name leads when there
-    // is one; unrevealed blind rows keep their neutral labelling.
-    val nameHeader = session.plan.sessionName.isNotBlank() &&
-        !(session.blind && session.revealedAtMs == null)
-
-    // This device's ratings, keyed by cup position; shown inline on the
-    // identification card's lines (overall on the right, detail on tap).
+    val hasSessionName = session.plan.sessionName.isNotBlank()
     val myRatingsByCup = session.ratings
         .filter { it.raterId == myId }
         .associateBy { it.cup }
-
-    // All raters' entries grouped by cup, and a stable rater order for the
-    // comparison view (by display name, then id).
     val ratingsByCup = session.ratings.groupBy { it.cup }
     val raterOrder = session.ratings
         .map { it.raterId to it.rater }
         .distinct()
         .sortedWith(compareBy({ it.second.ifBlank { it.first } }, { it.first }))
+
+    val brewSubtitle = if (session.plan.cupCount > 0) {
+        buildString {
+            append(session.plan.cupCount)
+            append(" cup")
+            if (session.plan.cupCount != 1) append('s')
+            append(" \u00b7 ")
+            append(session.plan.cupSizeMl)
+            append(" ml \u00b7 ")
+            append(CuppingMath.formatGrams(CuppingMath.coffeePerCupG(session.plan.cupSizeMl)))
+            append("/cup")
+            if (raterOrder.size > 1) {
+                append(" \u00b7 ")
+                append(raterOrder.size)
+                append(" tasters")
+            }
+        }
+    } else {
+        null
+    }
 
     Scaffold(
         topBar = {
@@ -91,6 +109,33 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     }
                 },
                 actions = {
+                    if (!planned && session.plan.cupCount > 0) {
+                        Surface(
+                            onClick = { vm.openEditSavedRatings(session.id) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.padding(end = 4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    "Edit mine",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = { confirmDelete = true }) {
                         Icon(
                             Icons.Outlined.Delete,
@@ -110,23 +155,32 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
-                if (nameHeader) session.plan.sessionName else formatDateTime(session.createdAtMs),
+                if (hasSessionName) session.plan.sessionName else formatDateTime(session.createdAtMs),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
             )
-            if (nameHeader) {
+            if (hasSessionName) {
                 Text(
                     formatDateTime(session.createdAtMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
+            if (brewSubtitle != null) {
+                Text(
+                    brewSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+                )
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
             if (session.plan.coffees.isEmpty()) {
-                // Quick-start ("Empty Cupping Session"): no cups were labelled.
                 OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         "Empty Cupping Session.",
@@ -135,10 +189,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     )
                 }
             } else if (session.blind && session.revealedAtMs == null) {
-                // Blind, not yet identified: positions only; never name/colour/label.
-                BlindCoffeeListCard(cupCount = session.plan.cupCount)
                 if (session.ratings.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         if (session.origin == SessionOrigin.JOINED) {
                             "Identify the cups on this device or accept a host reveal. " +
@@ -159,10 +210,10 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         cupLabel = { "Cup ${it + 1}" },
                         cupColor = { CoffeeEntry.FALLBACK_COLOR },
                     )
+                } else {
+                    BlindCoffeeListCard(cupCount = session.plan.cupCount)
                 }
             } else if (session.ratings.isNotEmpty()) {
-                // Rater-aware comparison: average + one overall box per rater,
-                // then this device's own attributes and notes per cup.
                 ComparisonCard(
                     coffees = session.plan.coffees,
                     ratingsByCup = ratingsByCup,
@@ -175,11 +226,10 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     ratingsByCup = myRatingsByCup,
                 )
             }
+
             Spacer(modifier = Modifier.height(16.dp))
             if (session.blind) {
                 when {
-                    // Done, not yet identified: the identification flow both
-                    // orders the coffees into cup positions and reveals them.
                     session.status == SessionStatus.DONE && session.revealedAtMs == null -> {
                         Button(
                             onClick = {
@@ -195,8 +245,6 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                             Text("Identify the cups", fontWeight = FontWeight.Bold)
                         }
                     }
-                    // Done and revealed: re-matching just re-permutes the
-                    // coffees; ratings and the reveal stamp stay untouched.
                     session.status == SessionStatus.DONE -> {
                         Button(
                             onClick = {
@@ -212,8 +260,6 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                             Text("Edit identification", fontWeight = FontWeight.Bold)
                         }
                     }
-                    // Planned rows have no cupped ratings to align: the
-                    // explicit reveal stays a direct action (not reversible).
                     session.origin == SessionOrigin.OWN && session.revealedAtMs == null -> {
                         Button(
                             onClick = { confirmReveal = true },
@@ -225,12 +271,9 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
             if (platformSupportsRatingsExchange && !planned && session.plan.coffees.isNotEmpty()) {
-                // Phase 4: wireless ratings exchange. Host collects from
-                // tasters; a guest sends its own ratings and gets the merged
-                // results back. QR fallback lives on those screens.
                 Button(
                     onClick = {
                         if (session.origin == SessionOrigin.JOINED) {
@@ -249,7 +292,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
             if (planned) {
                 Button(
@@ -262,7 +305,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Run this setup", fontWeight = FontWeight.Bold)
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
             OutlinedButton(
                 onClick = { confirmDelete = true },

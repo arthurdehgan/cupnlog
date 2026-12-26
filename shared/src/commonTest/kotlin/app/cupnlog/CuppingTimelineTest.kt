@@ -34,4 +34,36 @@ class CuppingTimelineTest {
         assertEquals(listOf(RatingField.ACIDITY, RatingField.SWEETNESS), stages[2].suggestedFields)
         assertEquals(listOf(RatingField.FLAVOR, RatingField.OVERALL), stages[3].suggestedFields)
     }
+
+    @Test
+    fun host_steps_define_temp_hints_and_suggested_fields() {
+        val steps = CuppingTimeline.steps
+        assertEquals(7, steps.size)
+        for (step in steps) {
+            assertTrue(step.tempHint.isNotBlank(), "Blank tempHint for ${step.title}")
+        }
+        assertEquals("~93 \u00b0C", steps[0].tempHint)
+        assertEquals(emptyList(), steps[0].suggestedFields)
+
+        assertEquals("~86 \u00b0C", steps[1].tempHint)
+        assertEquals(listOf(RatingField.AROMA), steps[1].suggestedFields)
+
+        assertEquals("~78 \u00b0C", steps[2].tempHint)
+        assertEquals(emptyList(), steps[2].suggestedFields)
+
+        assertEquals("~70 \u00b0C", steps[3].tempHint)
+        assertEquals(
+            listOf(RatingField.FLAVOR, RatingField.MOUTHFEEL, RatingField.AFTERTASTE),
+            steps[3].suggestedFields,
+        )
+
+        assertEquals("~58 \u00b0C", steps[4].tempHint)
+        assertEquals(listOf(RatingField.ACIDITY, RatingField.SWEETNESS), steps[4].suggestedFields)
+
+        assertEquals("Room temp", steps[5].tempHint)
+        assertEquals(listOf(RatingField.FLAVOR, RatingField.OVERALL), steps[5].suggestedFields)
+
+        assertEquals("Complete", steps[6].tempHint)
+        assertEquals(emptyList(), steps[6].suggestedFields)
+    }
 }

@@ -1,8 +1,10 @@
 package app.cupnlog.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
@@ -33,7 +37,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -50,16 +53,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.CoffeeEntry
 import app.cupnlog.data.CupRating
@@ -68,12 +73,14 @@ import app.cupnlog.data.CuppingStep
 import app.cupnlog.data.CuppingTimeline
 import app.cupnlog.data.RatingField
 import app.cupnlog.data.SavedSession
+import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.blindDoneInstruction
 import app.cupnlog.data.blindedByPosition
 import app.cupnlog.data.descriptorsFor
 import app.cupnlog.data.isRated
+import app.cupnlog.data.scoreFor
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ConfirmDialog
@@ -108,6 +115,7 @@ fun SessionScreen(vm: CuppingViewModel) {
     val elapsedSec = elapsedMs / 1000
     val current = CuppingTimeline.stepAt(elapsedSec)
     val next = CuppingTimeline.nextStep(current)
+    var confirmFinishSkip by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -218,24 +226,35 @@ fun SessionScreen(vm: CuppingViewModel) {
                     }
                 }
                 running && !finished && !current.isLast -> {
-                    Surface(tonalElevation = 3.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 12.dp)
-                        ) {
-                            Button(
-                                onClick = { vm.skipStep() },
-                                modifier = Modifier.fillMaxWidth(),
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
                             ) {
-                                Text(
-                                    if (current.title.contains("third", ignoreCase = true)) {
-                                        "Skip third round"
-                                    } else {
-                                        "Skip step \u2192 ${next?.title ?: "done"}"
-                                    }
-                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (next?.isLast == true) {
+                                            confirmFinishSkip = true
+                                        } else {
+                                            vm.skipStep()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        if (current.title.contains("third", ignoreCase = true)) {
+                                            "Skip third round"
+                                        } else {
+                                            "Skip step \u2192 ${next?.title ?: "done"}"
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -311,10 +330,32 @@ fun SessionScreen(vm: CuppingViewModel) {
                     onToggleDescriptor = { cup, field, id -> vm.toggleCupDescriptor(cup, field, id) },
                     onSetDescriptors = { cup, field, ids -> vm.setCupDescriptors(cup, field, ids) },
                 )
-                else -> RunningContent(plan = session.plan, elapsedSec = elapsedSec, current = current)
+                else -> RunningContent(
+                    plan = session.plan,
+                    elapsedSec = elapsedSec,
+                    current = current,
+                    ratings = myRatings,
+                    showScaTerms = scaQualityTerms,
+                    onScore = { cup, field, value -> vm.setCupRatingScore(cup, field, value) },
+                    onToggleDescriptor = { cup, field, id -> vm.toggleCupDescriptor(cup, field, id) },
+                    onSetDescriptors = { cup, field, ids -> vm.setCupDescriptors(cup, field, ids) },
+                )
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (confirmFinishSkip) {
+        ConfirmDialog(
+            title = "Finish cupping now?",
+            text = "Skip the optional third round and save this session to your history?",
+            confirmLabel = "Finish",
+            onConfirm = {
+                confirmFinishSkip = false
+                vm.skipStep()
+            },
+            onDismiss = { confirmFinishSkip = false },
+        )
     }
 
     if (showLeaveDialog) {
@@ -732,9 +773,8 @@ private fun DryAromaPreparationRow(
     }
 }
 
-/** Guest tasting guide (joined session): manual SCA-aligned stages with no
- *  clock, countdown ring, or host pouring timeline, plus collapsible inline
- *  CategoryRow cards for the current round's suggested attributes. */
+/** Guest tasting guide (joined session): manual SCA-aligned stages with 4 sage
+ *  progress dashes, collapsible instructions, and separate inline rating cards. */
 @Composable
 private fun GuestTastingContent(
     plan: CuppingPlan,
@@ -748,120 +788,536 @@ private fun GuestTastingContent(
     val stages = CuppingTimeline.guestStages
     val safeIndex = roundIndex.coerceIn(0, stages.lastIndex)
     val current = stages[safeIndex]
-    val next = stages.getOrNull(safeIndex + 1)
-    var expandedField by remember(safeIndex) { mutableStateOf<RatingField?>(null) }
-    var descriptorTarget by remember(safeIndex) { mutableStateOf<Pair<Int, RatingField>?>(null) }
+    var instructionsExpanded by remember { mutableStateOf(true) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+    StepProgressDashes(
+        totalSteps = stages.size,
+        activeIndex = safeIndex,
+        previewIndex = null,
+        subtitleLeft = "Step ${safeIndex + 1} of ${stages.size} \u00b7 ${current.tempHint}",
+        subtitleRight = "Host runs clock",
+        onSelectDash = null,
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+
+    CollapsibleStepCard(
+        title = current.title,
+        subtitle = current.focusLabel,
+        instruction = current.instruction,
+        countdownText = null,
+        expanded = instructionsExpanded,
+        onToggleExpanded = { instructionsExpanded = !instructionsExpanded },
+    )
+
+    if (plan.cupCount > 0) {
+        Spacer(modifier = Modifier.height(10.dp))
+        StepSuggestedRatingsSection(
+            plan = plan,
+            stepKey = "guest_$safeIndex",
+            suggestedFields = current.suggestedFields,
+            ratings = ratings,
+            showScaTerms = showScaTerms,
+            onScore = onScore,
+            onToggleDescriptor = onToggleDescriptor,
+            onSetDescriptors = onSetDescriptors,
+        )
+    }
+}
+
+/** Host live timer: 6 tappable sage step dashes, collapsible top step card with
+ *  countdown, and step-matched inline rating cards. */
+@Composable
+private fun RunningContent(
+    plan: CuppingPlan,
+    elapsedSec: Long,
+    current: CuppingStep,
+    ratings: Map<Int, CupRating>,
+    showScaTerms: Boolean,
+    onScore: (cup: Int, field: RatingField, value: Int?) -> Unit,
+    onToggleDescriptor: (cup: Int, field: RatingField, id: String) -> Unit,
+    onSetDescriptors: (cup: Int, field: RatingField, ids: List<String>) -> Unit,
+) {
+    val activeSteps = remember { CuppingTimeline.steps.filterNot { it.isLast } }
+    val liveStepIndex = activeSteps
+        .indexOfFirst { it.startSec == current.startSec }
+        .coerceAtLeast(0)
+    var previewStepIndex by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(current.startSec) {
+        previewStepIndex = null
+    }
+    var instructionsExpanded by remember { mutableStateOf(true) }
+
+    val displayIndex = previewStepIndex?.coerceIn(0, activeSteps.lastIndex) ?: liveStepIndex
+    val displayedStep = activeSteps[displayIndex]
+    val isPreviewing = previewStepIndex != null && displayIndex != liveStepIndex
+    val next = CuppingTimeline.nextStep(current)
+
+    StepProgressDashes(
+        totalSteps = activeSteps.size,
+        activeIndex = liveStepIndex,
+        previewIndex = if (isPreviewing) displayIndex else null,
+        subtitleLeft = "Step ${displayIndex + 1} of ${activeSteps.size} \u00b7 ${displayedStep.tempHint}",
+        subtitleRight = "Elapsed ${CuppingMath.formatClock(elapsedSec)}",
+        onSelectDash = { tapped ->
+            previewStepIndex = if (tapped == liveStepIndex) null else tapped
+        },
+    )
+
+    if (isPreviewing) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+            onClick = { previewStepIndex = null },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ) {
+            Text(
+                text = "Previewing step ${displayIndex + 1} \u00b7 Return to active step",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    val displayedInstruction = if (plan.blind && displayedStep.isLast) {
+        blindDoneInstruction(plan.cupCount)
+    } else {
+        displayedStep.instruction
+    }
+    val windowEnd = displayedStep.endSec ?: displayedStep.startSec
+    val windowLabel = "Window ${CuppingMath.formatClock(displayedStep.startSec)}\u2013${CuppingMath.formatClock(windowEnd)}"
+    val countdownText = if (!isPreviewing && next != null) {
+        CuppingMath.formatClock(CuppingTimeline.secondsUntil(elapsedSec, next))
+    } else {
+        null
+    }
+
+    CollapsibleStepCard(
+        title = displayedStep.title,
+        subtitle = windowLabel,
+        instruction = displayedInstruction,
+        countdownText = countdownText,
+        expanded = instructionsExpanded,
+        onToggleExpanded = { instructionsExpanded = !instructionsExpanded },
+    )
+
+    if (plan.cupCount > 0) {
+        Spacer(modifier = Modifier.height(10.dp))
+        StepSuggestedRatingsSection(
+            plan = plan,
+            stepKey = "host_${displayedStep.startSec}",
+            suggestedFields = displayedStep.suggestedFields,
+            ratings = ratings,
+            showScaTerms = showScaTerms,
+            onScore = onScore,
+            onToggleDescriptor = onToggleDescriptor,
+            onSetDescriptors = onSetDescriptors,
+        )
+    }
+}
+
+@Composable
+private fun StepProgressDashes(
+    totalSteps: Int,
+    activeIndex: Int,
+    previewIndex: Int?,
+    subtitleLeft: String,
+    subtitleRight: String,
+    onSelectDash: ((Int) -> Unit)?,
+) {
+    val sageColor = MaterialTheme.colorScheme.tertiary
+    val futureColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val previewColor = MaterialTheme.colorScheme.primary
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            repeat(totalSteps) { idx ->
+                val dashColor = when {
+                    previewIndex == idx -> previewColor
+                    idx < activeIndex -> sageColor.copy(alpha = 0.68f)
+                    idx == activeIndex -> sageColor
+                    else -> futureColor
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(dashColor)
+                        .then(
+                            if (onSelectDash != null) {
+                                Modifier.clickable { onSelectDash(idx) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = subtitleLeft,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = subtitleRight,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleStepCard(
+    title: String,
+    subtitle: String,
+    instruction: String,
+    countdownText: String?,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(MaterialTheme.colorScheme.tertiary),
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpanded)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Step ${safeIndex + 1} of ${stages.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    current.tempHint,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                current.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            ) {
-                Text(
-                    current.focusLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                current.instruction,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-
-    if (plan.cupCount > 0 && current.suggestedFields.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            "Suggested ratings",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        current.suggestedFields.forEachIndexed { index, field ->
-            CategoryRow(
-                plan = plan,
-                field = field,
-                ratings = ratings,
-                expanded = expandedField == field,
-                onToggle = {
-                    expandedField = if (expandedField == field) null else field
-                },
-                onScore = { cup, value -> onScore(cup, field, value) },
-                onEditDescriptors = { cup -> descriptorTarget = cup to field },
-            )
-            if (index != current.suggestedFields.lastIndex) {
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-    }
-
-    if (next != null) {
-        Spacer(modifier = Modifier.height(16.dp))
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Up next \u00b7 ${next.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        next.tempHint,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (countdownText != null) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = countdownText,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "left",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (expanded) {
+                                    Icons.Default.KeyboardArrowUp
+                                } else {
+                                    Icons.Default.KeyboardArrowDown
+                                },
+                                contentDescription = if (expanded) "Hide instructions" else "Show instructions",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                    Text(
+                        text = instruction,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepSuggestedRatingsSection(
+    plan: CuppingPlan,
+    stepKey: String,
+    suggestedFields: List<RatingField>,
+    ratings: Map<Int, CupRating>,
+    showScaTerms: Boolean,
+    onScore: (cup: Int, field: RatingField, value: Int?) -> Unit,
+    onToggleDescriptor: (cup: Int, field: RatingField, id: String) -> Unit,
+    onSetDescriptors: (cup: Int, field: RatingField, ids: List<String>) -> Unit,
+) {
+    if (suggestedFields.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    next.focusLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    "Hands-on step (no rating box for this phase)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    next.instruction,
+                    "Open Scorecard above anytime to review Dry Aroma or earlier notes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
+            }
+        }
+        return
+    }
+
+    var expandedFields by remember(stepKey) {
+        mutableStateOf(setOfNotNull(suggestedFields.firstOrNull()))
+    }
+    val selectedCups = remember(stepKey) { mutableStateMapOf<RatingField, Int>() }
+    var descriptorTarget by remember(stepKey) { mutableStateOf<Pair<Int, RatingField>?>(null) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "RATE IN THIS ROUND",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "${suggestedFields.size} ${if (suggestedFields.size == 1) "category" else "categories"}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        suggestedFields.forEach { field ->
+            val isExpanded = field in expandedFields
+            val safeCup = (selectedCups[field] ?: 0)
+                .coerceIn(0, (plan.cupCount - 1).coerceAtLeast(0))
+            val ratedCount = (0 until plan.cupCount).count { cup ->
+                val rating = ratings[cup]
+                rating?.scoreFor(field) != null || rating?.descriptorsFor(field)?.isNotEmpty() == true
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (isExpanded) {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                expandedFields = if (isExpanded) {
+                                    expandedFields - field
+                                } else {
+                                    expandedFields + field
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = field.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "$ratedCount/${plan.cupCount} rated",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Icon(
+                                imageVector = if (isExpanded) {
+                                    Icons.Default.KeyboardArrowDown
+                                } else {
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = isExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                repeat(plan.cupCount) { cup ->
+                                    val coffee = plan.coffees.getOrNull(cup)
+                                    val score = ratings[cup]?.scoreFor(field)
+                                    val isSelected = cup == safeCup
+                                    val accentColor = if (plan.blind) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        androidx.compose.ui.graphics.Color(
+                                            coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = { selectedCups[field] = cup },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.surfaceContainerLowest
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) {
+                                                accentColor
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                        ),
+                                        modifier = Modifier.widthIn(min = 60.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            if (plan.blind) {
+                                                SwatchCircle(
+                                                    colorArgb = CoffeeEntry.FALLBACK_COLOR,
+                                                    size = 16.dp,
+                                                )
+                                                Text(
+                                                    text = "Cup ${cup + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            } else {
+                                                SwatchCircle(
+                                                    colorArgb = coffee?.colorArgb ?: CoffeeEntry.FALLBACK_COLOR,
+                                                    insideText = coffee?.displayLabel,
+                                                    size = 20.dp,
+                                                )
+                                            }
+                                            Text(
+                                                text = score?.toString() ?: "\u00b7",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val cupLabelForA11y = if (plan.blind) {
+                                "Cup ${safeCup + 1}"
+                            } else {
+                                plan.coffees.getOrNull(safeCup)?.displayName ?: "Cup ${safeCup + 1}"
+                            }
+                            ScorePickerBar(
+                                value = ratings[safeCup]?.scoreFor(field),
+                                onValueChange = { onScore(safeCup, field, it) },
+                                labelForAccessibility = "${field.label} for $cupLabelForA11y",
+                            )
+
+                            if (SensoryLexicon.supportsDescriptors(field)) {
+                                val selectedIds = ratings[safeCup]?.descriptorsFor(field).orEmpty()
+                                val promptLabel = if (SensoryLexicon.usesFlavorWheel(field)) {
+                                    "Pick Flavour Wheel descriptors"
+                                } else {
+                                    "Pick ${field.label} descriptors"
+                                }
+                                DescriptorChipRow(
+                                    selectedIds = selectedIds,
+                                    actionLabel = promptLabel,
+                                    onActionClick = { descriptorTarget = safeCup to field },
+                                    onRemove = { onToggleDescriptor(safeCup, field, it) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -877,211 +1333,6 @@ private fun GuestTastingContent(
             onClear = { onSetDescriptors(cup, field, emptyList()) },
             onDismiss = { descriptorTarget = null },
         )
-    }
-}
-
-/** Timer running: hero card with the current step's title, countdown ring and
- *  active instructions, followed by the full step timeline and a quieter
- *  "Up next" preview card. */
-@Composable
-private fun RunningContent(plan: CuppingPlan, elapsedSec: Long, current: CuppingStep) {
-    val next = CuppingTimeline.nextStep(current)
-    val currentInstruction = if (plan.blind && current.isLast) {
-        blindDoneInstruction(plan.cupCount)
-    } else {
-        current.instruction
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Current step",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        current.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                if (next != null) {
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier.size(92.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            progress = {
-                                CuppingTimeline.countdownFraction(elapsedSec, current, next)
-                            },
-                            strokeWidth = 6.dp,
-                            modifier = Modifier.size(92.dp),
-                        )
-                        Text(
-                            CuppingMath.formatClock(CuppingTimeline.secondsUntil(elapsedSec, next)),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                currentInstruction,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-    StepsCard(elapsedSec = elapsedSec, currentStep = current)
-
-    if (next != null) {
-        Spacer(modifier = Modifier.height(16.dp))
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Up next \u00b7 ${next.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        CuppingMath.formatClock(next.startSec),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                val nextInstruction = if (plan.blind && next.isLast) {
-                    blindDoneInstruction(plan.cupCount)
-                } else {
-                    next.instruction
-                }
-                Text(
-                    nextInstruction,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** The list of steps with timestamps; the current one is highlighted. */
-@Composable
-private fun StepsCard(elapsedSec: Long, currentStep: CuppingStep?) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            CuppingTimeline.steps.forEachIndexed { index, step ->
-                StepRow(
-                    step = step,
-                    index = index,
-                    elapsedSec = elapsedSec,
-                    isCurrent = currentStep != null && step.startSec == currentStep.startSec,
-                )
-                if (index != CuppingTimeline.steps.size - 1) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepRow(step: CuppingStep, index: Int, elapsedSec: Long, isCurrent: Boolean) {
-    val completed = when {
-        step.isLast -> isCurrent
-        else -> elapsedSec >= (step.endSec ?: Long.MAX_VALUE)
-    }
-    Surface(
-        color = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        contentColor = if (isCurrent) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StepLeadIcon(completed = completed, isCurrent = isCurrent, index = index + 1)
-            Spacer(modifier = Modifier.width(10.dp))
-            // The current step shows the live elapsed clock; other rows keep
-            // their fixed start timestamps.
-            Text(
-                CuppingMath.formatClock(if (isCurrent) elapsedSec else step.startSec),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.width(48.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                step.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier.weight(1f),
-            )
-            if (isCurrent && step.isLast) {
-                Text(
-                    "Now",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-/** Completed rows get a check; running rows a filled dot; later rows a number badge. */
-@Composable
-private fun StepLeadIcon(completed: Boolean, isCurrent: Boolean, index: Int) {
-    Box(
-        modifier = Modifier.size(22.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            completed -> Icon(
-                Icons.Default.Check,
-                contentDescription = "Completed step",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            isCurrent -> Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            else -> Text(
-                "$index",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 

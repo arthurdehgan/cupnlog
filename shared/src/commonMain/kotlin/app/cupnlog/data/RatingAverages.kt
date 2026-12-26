@@ -50,6 +50,28 @@ object RatingAverages {
     fun formatAverage(average: Double?): String =
         average?.let { formatFixed2(it) } ?: "-"
 
+    /** Returns the (min, max) of non-null overall scores in [entries], or null if none. */
+    fun overallSpread(entries: List<CupRating>): Pair<Int, Int>? {
+        val values = entries.mapNotNull { it.overall }
+        if (values.isEmpty()) return null
+        return values.min() to values.max()
+    }
+
+    /** Formats consensus spread across raters, or single-rater overall text. */
+    fun formatSpreadLabel(entries: List<CupRating>): String? {
+        val values = entries.mapNotNull { it.overall }
+        if (values.isEmpty()) return null
+        if (values.size == 1) return "Overall ${values.first()}"
+        val min = values.min()
+        val max = values.max()
+        val descriptor = when {
+            min == max -> "Unanimous"
+            max - min == 1 -> "Tight"
+            else -> "Split"
+        }
+        return "$min\u2013$max ($descriptor)"
+    }
+
     /**
      * Aggregates valid quality descriptors for one [field] across the raters
      * in [ratingsForCup]. Each rater contributes at most 1 per descriptor ID.

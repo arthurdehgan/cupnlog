@@ -1,5 +1,6 @@
 package app.cupnlog.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,35 +39,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CupRating
 import app.cupnlog.data.SavedSession
+import app.cupnlog.data.SensoryLexicon
 import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.SwatchCircle
 
 /**
  * Blind identification: the user lifts each cup, reads the label beneath it,
- * and assigns that label to the position the cup was cupped at. Ratings stay
- * keyed to cup positions; confirming a complete match reorders the saved
- * row's coffees (see `data/CupMatch.kt`) and reveals the names.
- *
- * The coffee name renders beside the label (user decision): the user assigned
- * both, so their pairing is already known; this screen captures the missing
- * label→position mapping, it does not hide the pairing. Pre-identification
- * blind surfaces (cupping, ratings, lists) still render positions only.
+ * and assigns that label to the position the cup was cupped at. Own blind
+ * impressions stay visible beside each position, and already-assigned coffees
+ * can be swapped in one tap.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
     val history by vm.history.collectAsState()
     val pendingMatch by vm.pendingMatch.collectAsState()
+    val myId by vm.myId.collectAsState()
     val session = history.firstOrNull { it.id == sessionId }
     var pickingCup by remember { mutableStateOf<Int?>(null) }
     var confirmMatchDialog by remember { mutableStateOf(false) }
 
-    // The viewed session can disappear when deleted elsewhere.
     if (session == null) {
         LaunchedEffect(Unit) { vm.handleBack() }
         return
@@ -77,6 +77,15 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
     val complete = cupCount > 0 &&
         assigned.size == cupCount &&
         assigned.values.distinct().size == cupCount
+
+    val myRatingsByCup = remember(session.ratings, myId) {
+        session.ratings
+            .filter { it.raterId == myId }
+            .associateBy { it.cup }
+    }
+
+    val remainingPos = (0 until cupCount).firstOrNull { it !in assigned.keys }
+    val remainingCoffee = session.plan.coffees.indices.firstOrNull { it !in assigned.values }
 
     Scaffold(
         topBar = {
@@ -102,7 +111,7 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
                     "position that cup was in.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
+                modifier = Modifier.padding(vertical = 10.dp),
             )
             Text(
                 "${assigned.size} of $cupCount identified",
@@ -113,20 +122,38 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
             repeat(cupCount) { position ->
                 CupAssignRow(
                     position = position,
-                    coffees = session.plan.coffees,
+                    myRating = myRatingsByCup[position],
                     assignedCoffee = assigned[position]?.let { session.plan.coffees.getOrNull(it) },
                     onClick = { pickingCup = position },
                     onClear = { vm.clearCupAssignment(position) },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            val autoFillTarget = if (cupCount > 1 && assigned.size == cupCount - 1) {
+                if (remainingPos != null && remainingCoffee != null) {
+                    remainingPos to remainingCoffee
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+            if (autoFillTarget != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                FilledTonalButton(
+                    onClick = { vm.assignCupToCoffee(autoFillTarget.first, autoFillTarget.second) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Auto-fill final cup", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = { confirmMatchDialog = true },
                 enabled = complete,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .height(54.dp),
             ) {
                 Text(
                     if (alreadyRevealed) "Save matching" else "Confirm & reveal",
@@ -170,62 +197,113 @@ fun IdentifyCupsScreen(vm: CuppingViewModel, sessionId: String) {
     }
 }
 
-/** One cup position: "Cup N" with its assigned swatch + label, or an empty slot. */
+/** One cup position: blind-safe score/notes on the left, assigned coffee or prompt on the right. */
 @Composable
 private fun CupAssignRow(
     position: Int,
-    coffees: List<CoffeeEntry>,
+    myRating: CupRating?,
     assignedCoffee: CoffeeEntry?,
     onClick: () -> Unit,
     onClear: () -> Unit,
 ) {
+    val descriptorPreview = remember(myRating) {
+        myRating?.descriptors?.values
+            ?.flatten()
+            ?.distinct()
+            ?.mapNotNull { SensoryLexicon.descriptorById(it)?.label }
+            ?.take(3)
+            ?.joinToString(" \u00b7 ")
+            .orEmpty()
+    }
+
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(14.dp),
+        color = if (assignedCoffee != null) {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (assignedCoffee != null) 1.5.dp else 1.dp,
+            color = if (assignedCoffee != null) {
+                Color(assignedCoffee.colorArgb)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // "Cup N" leads, and the slot (swatch + coffee name, or the empty
-            // placeholder) sits right beside it on the left of the row (user
-            // decision). The clear button stays at the far edge; a long name
-            // ellipsizes instead of pushing it off.
-            Text(
-                "Cup ${position + 1}",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            if (assignedCoffee != null) {
-                SwatchCircle(
-                    colorArgb = assignedCoffee.colorArgb,
-                    insideText = assignedCoffee.displayLabel,
-                    size = 40.dp,
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    assignedCoffee.displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Text(
-                    "Not identified",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.weight(1f))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Text(
+                            "Cup ${position + 1}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (myRating?.overall != null) {
+                        Text(
+                            "Overall ${myRating.overall}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (descriptorPreview.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        descriptorPreview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (assignedCoffee != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SwatchCircle(
+                            colorArgb = assignedCoffee.colorArgb,
+                            insideText = assignedCoffee.displayLabel,
+                            size = 26.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            assignedCoffee.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        "Tap to match",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             IconButton(onClick = onClear, enabled = assignedCoffee != null) {
                 Icon(
                     Icons.Default.Close,
-                    contentDescription = null,
+                    contentDescription = if (assignedCoffee != null) "Clear assignment" else null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -234,9 +312,8 @@ private fun CupAssignRow(
 }
 
 /**
- * Picks the coffee for one cup position: swatch (label inside) with the
- * coffee's name beside it. Coffees already assigned to another position are
- * dimmed and disabled; a label can sit under only one cup.
+ * Picks the coffee for one cup position. Coffees already assigned elsewhere
+ * stay tappable for one-tap swaps.
  */
 @Composable
 private fun CoffeePickerDialog(
@@ -255,13 +332,15 @@ private fun CoffeePickerDialog(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 session.plan.coffees.forEachIndexed { index, coffee ->
-                    val usedElsewhere = pendingMatch.any { (pos, c) -> pos != cup && c == index }
+                    val otherPos = pendingMatch.entries
+                        .firstOrNull { (pos, c) -> pos != cup && c == index }
+                        ?.key
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (usedElsewhere) 0.4f else 1f)
-                            .clickable(enabled = !usedElsewhere) { onPick(index) }
+                            .alpha(if (otherPos != null) 0.78f else 1f)
+                            .clickable { onPick(index) }
                             .padding(vertical = 8.dp),
                     ) {
                         SwatchCircle(
@@ -271,8 +350,8 @@ private fun CoffeePickerDialog(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            if (usedElsewhere) {
-                                "${coffee.displayName} (already assigned)"
+                            if (otherPos != null) {
+                                "${coffee.displayName} (Cup ${otherPos + 1} \u00b7 tap to move)"
                             } else {
                                 coffee.displayName
                             },
