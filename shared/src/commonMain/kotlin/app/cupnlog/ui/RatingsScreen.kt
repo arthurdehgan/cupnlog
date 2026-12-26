@@ -110,6 +110,7 @@ fun RatingsScreen(vm: CuppingViewModel) {
         showLiveSwitcher = true,
         finished = session.finished,
         isGuest = session.isGuest,
+        timerStarted = session.startedAtMs != null,
         guestRoundIndex = session.guestRoundIndex,
         elapsedSec = elapsedSec,
         currentStep = currentStep,
@@ -156,6 +157,7 @@ fun EditSavedRatingsScreen(vm: CuppingViewModel, sessionId: String) {
         showLiveSwitcher = false,
         finished = true,
         isGuest = false,
+        timerStarted = true,
         guestRoundIndex = 0,
         elapsedSec = 0L,
         currentStep = CuppingTimeline.steps.last(),
@@ -184,6 +186,7 @@ private fun ScorecardScaffold(
     showLiveSwitcher: Boolean,
     finished: Boolean,
     isGuest: Boolean,
+    timerStarted: Boolean,
     guestRoundIndex: Int,
     elapsedSec: Long,
     currentStep: CuppingStep,
@@ -288,6 +291,8 @@ private fun ScorecardScaffold(
                         stepNumber = safeIndex + 1,
                         totalSteps = stages.size,
                     )
+                } else if (!timerStarted) {
+                    PrePourBanner()
                 } else if (!currentStep.isLast) {
                     CompactTimerCard(elapsedSec = elapsedSec, current = currentStep)
                 }
@@ -665,6 +670,42 @@ internal fun DescriptorPickerModal(
             onDismiss = onDismiss,
             showScaTerms = showScaTerms,
         )
+    }
+}
+
+@Composable
+private fun PrePourBanner() {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    CuppingTimeline.dryAromaStep.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Timer starts when you pour (0:00)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "Untimed",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

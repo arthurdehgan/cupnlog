@@ -45,6 +45,17 @@ object CuppingTimeline {
     const val ROUND2_END_SECONDS = 22L * 60  // second round: as cups cool further
     const val ROUND3_END_SECONDS = 30L * 60  // optional third round, room temp
 
+    /** Untimed pre-pour step for evaluating dry-ground aroma before starting the 0:00 timer. */
+    val dryAromaStep: CuppingStep = CuppingStep(
+        title = "Dry aroma (optional)",
+        instruction = "Smell the dry grounds in each cup before adding water. " +
+            "Rate dry aroma intensity and pick flavour descriptors, or start the pour timer when ready.",
+        startSec = 0L,
+        endSec = 0L,
+        tempHint = "Dry grounds",
+        suggestedFields = listOf(RatingField.DRY_AROMA),
+    )
+
     val steps: List<CuppingStep> = listOf(
         CuppingStep(
             title = "Fill the cups and let steep",
@@ -135,6 +146,14 @@ object CuppingTimeline {
      * Guests follow the host's pour and timer manually without an independent clock or chimes.
      */
     val guestStages: List<GuestTastingStage> = listOf(
+        GuestTastingStage(
+            title = "Dry aroma (optional)",
+            tempHint = "Before pouring",
+            focusLabel = "Focus on Dry aroma",
+            instruction = "Smell the dry grounds in each cup before the host pours water. " +
+                "Rate Dry aroma intensity and pick flavour descriptors, or move on to Break the crust.",
+            suggestedFields = listOf(RatingField.DRY_AROMA),
+        ),
         GuestTastingStage(
             title = "Break the crust",
             tempHint = "Hot \u00b7 crust break",

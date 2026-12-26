@@ -9,11 +9,12 @@ import kotlin.test.assertTrue
 class CuppingTimelineTest {
 
     @Test
-    fun guest_stages_cover_four_sca_aligned_tasting_rounds() {
+    fun guest_stages_cover_five_sca_aligned_tasting_rounds() {
         val stages = CuppingTimeline.guestStages
-        assertEquals(4, stages.size)
+        assertEquals(5, stages.size)
         assertEquals(
             listOf(
+                "Dry aroma (optional)",
                 "Break the crust",
                 "First cupping round",
                 "Second cupping round",
@@ -26,13 +27,23 @@ class CuppingTimelineTest {
             assertTrue(stage.focusLabel.isNotBlank(), "Blank focusLabel for ${stage.title}")
             assertTrue(stage.instruction.isNotBlank(), "Blank instruction for ${stage.title}")
         }
-        assertEquals(listOf(RatingField.AROMA), stages[0].suggestedFields)
+        assertEquals(listOf(RatingField.DRY_AROMA), stages[0].suggestedFields)
+        assertEquals(listOf(RatingField.AROMA), stages[1].suggestedFields)
         assertEquals(
             listOf(RatingField.FLAVOR, RatingField.MOUTHFEEL, RatingField.AFTERTASTE),
-            stages[1].suggestedFields,
+            stages[2].suggestedFields,
         )
-        assertEquals(listOf(RatingField.ACIDITY, RatingField.SWEETNESS), stages[2].suggestedFields)
-        assertEquals(listOf(RatingField.FLAVOR, RatingField.OVERALL), stages[3].suggestedFields)
+        assertEquals(listOf(RatingField.ACIDITY, RatingField.SWEETNESS), stages[3].suggestedFields)
+        assertEquals(listOf(RatingField.FLAVOR, RatingField.OVERALL), stages[4].suggestedFields)
+    }
+
+    @Test
+    fun dry_aroma_pre_pour_step_targets_dry_aroma_field() {
+        val step = CuppingTimeline.dryAromaStep
+        assertEquals("Dry aroma (optional)", step.title)
+        assertEquals("Dry grounds", step.tempHint)
+        assertTrue(step.instruction.isNotBlank())
+        assertEquals(listOf(RatingField.DRY_AROMA), step.suggestedFields)
     }
 
     @Test

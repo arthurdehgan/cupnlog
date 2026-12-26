@@ -150,6 +150,8 @@ data class LiveSession(
     val guestRoundIndex: Int = 0,
     /** Optional blind-cup shuffle checklist state for the pre-timer preparation. */
     val blindCupsShuffled: Boolean = false,
+    /** True during the untimed pre-pour Dry aroma step (after Preparation, before 0:00). */
+    val dryAromaStage: Boolean = false,
     /** Epoch (elapsedRealtime) when the timer was started; null until the first pour. */
     val startedAtMs: Long? = null,
     /** Offset in ms added by skipped steps. */
@@ -180,6 +182,7 @@ data class LiveSession(
     val preStartReturnTo: Screen = Screen.Home,
 ) {
     val isGuest: Boolean get() = origin == SessionOrigin.JOINED
+    val isSessionActive: Boolean get() = startedAtMs != null || dryAromaStage
 }
 
 class CuppingViewModel(
@@ -570,7 +573,7 @@ class CuppingViewModel(
     /** Marks the optional blind-cup shuffle task in pre-cupping preparation. */
     fun setBlindCupsShuffled(shuffled: Boolean) {
         _live.update { session ->
-            session?.takeIf { it.startedAtMs == null && it.plan.blind }
+            session?.takeIf { !it.isSessionActive && it.plan.blind }
                 ?.copy(blindCupsShuffled = shuffled) ?: session
         }
     }
@@ -835,11 +838,20 @@ class CuppingViewModel(
                 val session = _live.value
                 val startedAndNotFinished =
                     session != null && session.startedAtMs != null && !session.finished
-                val unstarted =
-                    session != null && session.startedAtMs == null && !session.finished
+                val inDryAroma =
+                    session != null && session.dryAromaStage && session.startedAtMs == null && !session.finished
+                val inPreparation =
+                    session != null && !session.isSessionActive && !session.finished
                 when {
                     startedAndNotFinished -> _showLeaveDialog.value = true
-                    unstarted -> {
+                    inDryAroma -> {
+                        if (_myRatings.value.values.any { it.isRated }) {
+                            _showLeaveDialog.value = true
+                        } else {
+                            _live.update { it?.copy(dryAromaStage = false) }
+                        }
+                    }
+                    inPreparation -> {
                         val returnTo = session.preStartReturnTo
                         resetLiveSession()
                         _screen.value = returnTo
@@ -927,7 +939,7 @@ class CuppingViewModel(
     fun startLiveSession(returnTo: Screen = (_screen.value as? Screen.Setup) ?: Screen.Setup()) {
         val current = _live.value
         val plannedId = editingPlannedSessionId
-        if (current == null || current.startedAtMs == null) {
+        if (current == null || !current.isSessionActive) {
             liveRunId += 1
             _live.value = LiveSession(
                 plan = _draft.value.toPlan(),
@@ -944,11 +956,26 @@ class CuppingViewModel(
         _screen.value = Screen.LiveSession
     }
 
-    /** Called from the big "Start" button: 0:00 = first pour. */
+    /** Leaves Preparation: enters the untimed Dry aroma step for host setups with cups,
+     *  or starts directly for guests and empty quick-start sessions. */
+    fun enterDryAromaOrStart() {
+        val session = _live.value ?: return
+        if (session.finished || session.startedAtMs != null) return
+        if (session.isGuest || session.plan.cupCount == 0) {
+            beginTimer()
+        } else {
+            _live.update { current ->
+                if (current == null || current.startedAtMs != null || current.finished) current
+                else current.copy(dryAromaStage = true)
+            }
+        }
+    }
+
+    /** Called from the pour CTA: 0:00 = first pour (or starts guest stages). */
     fun beginTimer() {
         _live.update { session ->
             if (session == null || session.startedAtMs != null) session
-            else session.copy(startedAtMs = monotonicNowMs())
+            else session.copy(startedAtMs = monotonicNowMs(), dryAromaStage = false)
         }
     }
 
@@ -958,7 +985,7 @@ class CuppingViewModel(
         val current = _live.value
         // Quick-start has no saved setup behind it, ever; a stale unstarted
         // run left over from earlier navigation is replaced, not resurrected.
-        if (current == null || current.startedAtMs == null) {
+        if (current == null || !current.isSessionActive) {
             liveRunId += 1
             _live.value = LiveSession(
                 plan = CuppingPlan(
@@ -1518,7 +1545,7 @@ class CuppingViewModel(
             // Saving leaves for Home: any unstarted run still holding this
             // draft in memory is void now; quick-starting later must not
             // resurrect it.
-            _live.value?.let { if (it.startedAtMs == null && !it.finished) resetLiveSession() }
+            _live.value?.let { if (!it.isSessionActive && !it.finished) resetLiveSession() }
             _screen.value = Screen.Home
         }
     }
@@ -1541,7 +1568,7 @@ class CuppingViewModel(
             val id = persistDraftAsPlanned()
             editingPlannedSessionId = null
             _live.update { current ->
-                if (current != null && current.startedAtMs == null && !current.finished) {
+                if (current != null && !current.isSessionActive && !current.finished) {
                     current.copy(plannedSessionId = id)
                 } else {
                     current
@@ -1597,14 +1624,14 @@ class CuppingViewModel(
      */
     fun selectPlannedSetupForLive(sessionId: String) {
         val session = _live.value ?: return
-        if (session.startedAtMs != null || session.finished) return
+        if (session.isSessionActive || session.finished) return
         selectPlannedSetupJob?.cancel()
         selectPlannedSetupJob = viewModelScope.launch {
             val planned = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.PLANNED }
                 ?: return@launch
             val currentLive = _live.value ?: return@launch
-            if (currentLive.startedAtMs != null || currentLive.finished) return@launch
+            if (currentLive.isSessionActive || currentLive.finished) return@launch
             if (liveBeforeSelection == null) liveBeforeSelection = currentLive to _draft.value
             // Normalize through the draft/toPlan contract (coffees = take(cupCount)).
             val plan = CuppingDraft(
@@ -1624,7 +1651,7 @@ class CuppingViewModel(
             // A swapped plan invalidates any ratings keyed by cup position.
             _myRatings.value = emptyMap()
             _live.update { live ->
-                if (live == null || live.startedAtMs != null || live.finished) live
+                if (live == null || live.isSessionActive || live.finished) live
                 else live.copy(
                     plan = plan,
                     origin = planned.origin,
@@ -1647,7 +1674,7 @@ class CuppingViewModel(
     fun clearSelectedSetupForLive() {
         val (restoredSession, restoredDraft) = liveBeforeSelection ?: return
         val current = _live.value ?: return
-        if (current.startedAtMs != null || current.finished) return
+        if (current.isSessionActive || current.finished) return
         selectPlannedSetupJob?.cancel()
         _live.value = restoredSession
         _draft.value = restoredDraft
