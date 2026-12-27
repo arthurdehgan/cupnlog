@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.cupnlog.IncomingLink
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CoffeeIdentityKey
+import app.cupnlog.data.CoffeeLibrary
+import app.cupnlog.data.CoffeeLibraryEntry
+import app.cupnlog.data.CoffeeSuggestion
 import app.cupnlog.data.CupColors
 import app.cupnlog.data.CupRating
 import app.cupnlog.data.CuppingDraft
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -57,14 +62,29 @@ sealed interface Screen {
     data class Setup(val returnTo: Screen = Screen.Home) : Screen
     data object LiveSession : Screen
     data object Ratings : Screen
-    data class EditSavedRatings(val sessionId: String) : Screen
+    data class EditSavedRatings(
+        val sessionId: String,
+        val returnTo: Screen = Screen.SessionDetail(sessionId),
+    ) : Screen
 
     /** `returnTo` keeps `handleBack()` sensible: the gear on the live screens
      *  returns to the session, the one on Home returns to Home. */
     data class Settings(val returnTo: Screen = Screen.LiveSession) : Screen
 
     data object History : Screen
-    data class SessionDetail(val sessionId: String) : Screen
+    data class SessionDetail(
+        val sessionId: String,
+        val returnTo: Screen = Screen.History,
+    ) : Screen
+
+    /** Derived directory of previously cupped coffees. */
+    data class CoffeeLibrary(val returnTo: Screen = Screen.Home) : Screen
+
+    /** Aggregated scores, descriptors, and past sessions for one coffee. */
+    data class CoffeeDetail(
+        val key: CoffeeIdentityKey,
+        val returnTo: Screen = Screen.CoffeeLibrary(),
+    ) : Screen
 
     /**
      * Blind identification for a saved row: assign each cup position the label
@@ -314,6 +334,33 @@ class CuppingViewModel(
         initialValue = "",
     )
 
+    /** Derived Cupped Coffees Directory from completed visible sessions. */
+    val coffeeLibrary: StateFlow<List<CoffeeLibraryEntry>> = combine(history, myId) { sessions, id ->
+        CoffeeLibrary.buildDirectory(sessions, id)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /** Deduplicated coffee suggestions for Setup autocomplete and picker. */
+    val coffeeSuggestions: StateFlow<List<CoffeeSuggestion>> = combine(history, myId) { sessions, id ->
+        CoffeeLibrary.buildPickerSuggestions(sessions, id)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /** Distinct known roasters from visible sessions, newest first. */
+    val knownRoasters: StateFlow<List<String>> = history
+        .map { CoffeeLibrary.knownRoasters(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
     /**
      * This device's participant display name (stamped into shared payloads).
      * Held in a plain StateFlow instead of piping DataStore straight into the
@@ -513,10 +560,86 @@ class CuppingViewModel(
             draft.coffees.getOrNull(index) ?: return@update draft
             draft.copy(
                 coffees = draft.coffees.mapIndexed { i, entry ->
-                    if (i == index) entry.copy(name = name.take(40)) else entry
+                    if (i == index) entry.copy(name = name.take(CoffeeEntry.MAX_NAME_LENGTH)) else entry
                 }
             )
         }
+    }
+
+    fun setCoffeeRoaster(index: Int, roaster: String) {
+        _draft.update { draft ->
+            draft.coffees.getOrNull(index) ?: return@update draft
+            draft.copy(
+                coffees = draft.coffees.mapIndexed { i, entry ->
+                    if (i == index) entry.copy(roaster = roaster.take(CoffeeEntry.MAX_ROASTER_LENGTH)) else entry
+                }
+            )
+        }
+    }
+
+    /** Populates both name and roaster on one draft slot while keeping its label and color. */
+    fun applyLibraryCoffeeToDraft(index: Int, name: String, roaster: String) {
+        _draft.update { draft ->
+            draft.coffees.getOrNull(index) ?: return@update draft
+            draft.copy(
+                coffees = draft.coffees.mapIndexed { i, entry ->
+                    if (i == index) {
+                        entry.copy(
+                            name = name.trim().take(CoffeeEntry.MAX_NAME_LENGTH),
+                            roaster = roaster.trim().take(CoffeeEntry.MAX_ROASTER_LENGTH),
+                        )
+                    } else {
+                        entry
+                    }
+                },
+            )
+        }
+    }
+
+    /** Appends a coffee from the library to the draft, reusing its glaze color if unused. */
+    fun addLibraryCoffeeToDraft(
+        name: String,
+        roaster: String,
+        preferredColorArgb: Long? = null,
+    ): Int {
+        var addedIndex = (_draft.value.cupCount - 1).coerceAtLeast(0)
+        _draft.update { draft ->
+            if (draft.cupCount >= CuppingDraft.MAX_CUPS) {
+                addedIndex = draft.cupCount - 1
+                return@update draft
+            }
+            val nextIdx = draft.cupCount
+            addedIndex = nextIdx
+            val active = draft.coffees.take(nextIdx)
+            val usedColors = active.mapTo(HashSet()) { it.colorArgb }
+            val chosenColor = preferredColorArgb?.takeIf { it !in usedColors }
+                ?: CupColors.palette.firstOrNull { it !in usedColors }
+                ?: CupColors.palette[nextIdx % CupColors.palette.size]
+            val usedLabels = active.mapTo(HashSet()) { it.displayLabel.lowercase() }
+            val nextLabel = generateSequence(nextIdx + 1) { it + 1 }
+                .map { it.toString() }
+                .first { it.lowercase() !in usedLabels }
+            val newEntry = CoffeeEntry(
+                name = name.trim().take(CoffeeEntry.MAX_NAME_LENGTH),
+                roaster = roaster.trim().take(CoffeeEntry.MAX_ROASTER_LENGTH),
+                label = nextLabel,
+                colorArgb = chosenColor,
+            )
+            val updatedCoffees = List(CuppingDraft.MAX_CUPS) { i ->
+                when {
+                    i < nextIdx -> draft.coffees[i]
+                    i == nextIdx -> newEntry
+                    else -> draft.coffees.getOrElse(i) {
+                        CoffeeEntry(
+                            label = (i + 1).toString(),
+                            colorArgb = CupColors.palette[i % CupColors.palette.size],
+                        )
+                    }
+                }
+            }
+            draft.copy(cupCount = nextIdx + 1, coffees = updatedCoffees)
+        }
+        return addedIndex
     }
 
     fun setCoffeeLabel(index: Int, label: String) {
@@ -622,7 +745,12 @@ class CuppingViewModel(
     }
 
     /** Opens the scorecard editor for this device's ratings on a completed saved session. */
-    fun openEditSavedRatings(sessionId: String) {
+    fun openEditSavedRatings(
+        sessionId: String,
+        returnTo: Screen = (_screen.value as? Screen.SessionDetail)
+            ?.takeIf { it.sessionId == sessionId }
+            ?: Screen.SessionDetail(sessionId),
+    ) {
         viewModelScope.launch {
             val session = repository.sessions.first()
                 .firstOrNull { it.id == sessionId && it.status == SessionStatus.DONE && it.plan.cupCount > 0 }
@@ -632,7 +760,7 @@ class CuppingViewModel(
                 .filter { it.raterId == id }
                 .associateBy { it.cup }
             _ratingMode.value = DEFAULT_RATING_MODE
-            _screen.value = Screen.EditSavedRatings(sessionId)
+            _screen.value = Screen.EditSavedRatings(sessionId = sessionId, returnTo = returnTo)
         }
     }
 
@@ -671,8 +799,12 @@ class CuppingViewModel(
     fun saveEditedRatings(sessionId: String) {
         val snapshot = _editingSavedRatings.value
         val nameSnapshot = currentAuthoritativeName()
+        val returnTo = (_screen.value as? Screen.EditSavedRatings)
+            ?.takeIf { it.sessionId == sessionId }
+            ?.returnTo
+            ?: Screen.SessionDetail(sessionId)
         _editingSavedRatings.value = emptyMap()
-        _screen.value = Screen.SessionDetail(sessionId)
+        _screen.value = returnTo
         viewModelScope.launch {
             sessionWriteMutex.withLock {
                 val saved = repository.sessions.first().firstOrNull { it.id == sessionId }
@@ -776,8 +908,42 @@ class CuppingViewModel(
         _screen.value = Screen.History
     }
 
-    fun openSessionDetail(sessionId: String) {
-        _screen.value = Screen.SessionDetail(sessionId)
+    fun openCoffeeLibrary(returnTo: Screen = Screen.Home) {
+        _screen.value = Screen.CoffeeLibrary(returnTo)
+    }
+
+    fun openCoffeeDetail(key: CoffeeIdentityKey, returnTo: Screen = _screen.value) {
+        _screen.value = Screen.CoffeeDetail(key = key, returnTo = returnTo)
+    }
+
+    /** Starts a fresh cupping draft pre-filled with one library coffee. */
+    fun startCuppingWithCoffee(entry: CoffeeLibraryEntry, returnTo: Screen) {
+        editingPlannedSessionId = null
+        val firstColor = entry.lastColorArgb
+        val otherColors = CupColors.palette.filter { it != firstColor }
+        val coffees = List(CuppingDraft.MAX_CUPS) { index ->
+            if (index == 0) {
+                CoffeeEntry(
+                    name = entry.name.take(CoffeeEntry.MAX_NAME_LENGTH),
+                    roaster = entry.roaster.take(CoffeeEntry.MAX_ROASTER_LENGTH),
+                    label = "1",
+                    colorArgb = firstColor,
+                )
+            } else {
+                CoffeeEntry(
+                    label = (index + 1).toString(),
+                    colorArgb = otherColors.getOrElse(index - 1) {
+                        CupColors.palette[index % CupColors.palette.size]
+                    },
+                )
+            }
+        }
+        _draft.value = CuppingDraft(cupCount = 1, coffees = coffees)
+        _screen.value = Screen.Setup(returnTo = returnTo)
+    }
+
+    fun openSessionDetail(sessionId: String, returnTo: Screen = Screen.History) {
+        _screen.value = Screen.SessionDetail(sessionId = sessionId, returnTo = returnTo)
     }
 
     /** Gear icon on the live-session screens and on Home. */
@@ -880,8 +1046,16 @@ class CuppingViewModel(
                 _screen.value = Screen.Home
                 true
             }
+            is Screen.CoffeeLibrary -> {
+                _screen.value = current.returnTo
+                true
+            }
+            is Screen.CoffeeDetail -> {
+                _screen.value = current.returnTo
+                true
+            }
             is Screen.SessionDetail -> {
-                _screen.value = Screen.History
+                _screen.value = current.returnTo
                 true
             }
             is Screen.IdentifyCups -> {

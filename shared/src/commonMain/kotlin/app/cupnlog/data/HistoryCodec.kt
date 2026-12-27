@@ -100,6 +100,9 @@ internal object HistoryCodec {
                     add(
                         CoffeeEntry(
                             name = coffee.optString("name", ""),
+                            roaster = coffee.optString("roaster", "")
+                                .trim()
+                                .take(CoffeeEntry.MAX_ROASTER_LENGTH),
                             // New rows carry a text label; legacy rows only had a number.
                             label = coffee.optString("label", "").ifBlank {
                                 coffee.optInt("number", 0).takeIf { it > 0 }?.toString().orEmpty()
@@ -180,6 +183,8 @@ internal object HistoryCodec {
                 session.plan.coffees.map { coffee ->
                     buildJsonObject {
                         put("name", coffee.name)
+                        val roaster = coffee.roaster.trim().take(CoffeeEntry.MAX_ROASTER_LENGTH)
+                        if (roaster.isNotBlank()) put("roaster", roaster)
                         if (coffee.label.isNotBlank()) put("label", coffee.label)
                         put("color", JsonPrimitive(coffee.colorArgb))
                     }

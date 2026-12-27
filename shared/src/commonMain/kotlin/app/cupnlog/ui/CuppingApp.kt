@@ -22,6 +22,8 @@ fun CuppingApp(vm: CuppingViewModel, onExitRequest: () -> Unit = {}) {
         is Screen.EditSavedRatings -> EditSavedRatingsScreen(vm, s.sessionId)
         is Screen.Settings -> SettingsScreen(vm)
         Screen.History -> HistoryScreen(vm)
+        is Screen.CoffeeLibrary -> CoffeeLibraryScreen(vm)
+        is Screen.CoffeeDetail -> CoffeeDetailScreen(vm, s.key)
         // `screen` is a delegated property, so copy it into a local for a stable smart cast.
         is Screen.SessionDetail -> SessionDetailScreen(vm, s.sessionId)
         is Screen.IdentifyCups -> IdentifyCupsScreen(vm, s.sessionId)

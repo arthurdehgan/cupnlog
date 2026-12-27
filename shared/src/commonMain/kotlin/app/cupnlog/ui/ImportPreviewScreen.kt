@@ -457,9 +457,15 @@ private fun CupPreviewLine(index: Int, coffee: CoffeeEntry) {
                 },
             )
             Text(
-                "Cup ${index + 1}",
+                if (coffee.displayRoaster.isNotBlank()) {
+                    "${coffee.displayRoaster} \u00b7 Cup ${index + 1}"
+                } else {
+                    "Cup ${index + 1}"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -180,12 +180,14 @@ fun ComparisonCard(
         coffees.forEachIndexed { index, coffee ->
             val entries = ratingsByCup[index].orEmpty()
             val label = cupLabel?.invoke(index) ?: coffee.displayName
+            val subtitle = if (blindHidden) null else coffee.displayRoaster.ifBlank { null }
             val colorArgb = cupColor?.invoke(index) ?: coffee.colorArgb
             val insideText = if (blindHidden) null else coffee.displayLabel
             val isOpen = expandedCoffeeIdx == index
 
             CoffeeResultAccordionCard(
                 label = label,
+                subtitle = subtitle,
                 colorArgb = colorArgb,
                 insideText = insideText,
                 blindHidden = blindHidden,
@@ -378,6 +380,7 @@ private fun SensoryRadarCard(
 @Composable
 private fun CoffeeResultAccordionCard(
     label: String,
+    subtitle: String?,
     colorArgb: Long,
     insideText: String?,
     blindHidden: Boolean,
@@ -439,6 +442,16 @@ private fun CoffeeResultAccordionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         text = spreadText,
                         style = MaterialTheme.typography.labelSmall,
@@ -618,7 +631,7 @@ private fun RaterSelectorChip(
 }
 
 @Composable
-private fun AttributeMiniGrid(
+internal fun AttributeMiniGrid(
     values: List<Pair<String, String>>,
     overallValue: String,
 ) {

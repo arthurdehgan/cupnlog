@@ -293,13 +293,24 @@ private fun CupAssignRow(
                             size = 26.dp,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            assignedCoffee.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                assignedCoffee.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (assignedCoffee.displayRoaster.isNotBlank()) {
+                                Text(
+                                    assignedCoffee.displayRoaster,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 } else {
                     Text(
@@ -368,14 +379,25 @@ private fun CoffeePickerDialog(
                             size = 36.dp,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            if (otherPos != null) {
-                                "${coffee.displayName} (Cup ${otherPos + 1} \u00b7 tap to move)"
-                            } else {
-                                coffee.displayName
-                            },
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (otherPos != null) {
+                                    "${coffee.displayName} (Cup ${otherPos + 1} \u00b7 tap to move)"
+                                } else {
+                                    coffee.displayName
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            if (coffee.displayRoaster.isNotBlank()) {
+                                Text(
+                                    coffee.displayRoaster,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

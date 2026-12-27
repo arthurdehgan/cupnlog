@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
+import app.cupnlog.data.isBlindHidden
 
 /**
  * Full-width saved-setup card shared by Home and the quick-start pre-start
@@ -47,7 +48,7 @@ fun SavedSetupCard(
     selected: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val isBlind = session.blind && session.revealedAtMs == null
+    val isBlind = session.isBlindHidden
     val title = session.plan.sessionName.ifBlank { "Unnamed setup" }
     val cupCount = session.plan.cupCount
     val cupCountLabel = "$cupCount cup${if (cupCount == 1) "" else "s"}"

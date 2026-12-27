@@ -4,12 +4,16 @@ package app.cupnlog.data
  * Pure helpers for rendering blind sessions.
  *
  * Visible identity in a blind session is the cup's left-to-right position only:
- * "Cup 1…N". Names, colours and labels are private metadata that appear only
- * once the cups have been identified and revealed, and must stay out of labels,
- * content descriptions and instruction copy. These helpers are the only route
- * through which blind surfaces render cup identity, so the leak audit can stay
- * focused.
+ * "Cup 1…N". Names, roasters, colours and labels are private metadata that
+ * appear only once the cups have been identified and revealed, and must stay
+ * out of labels, content descriptions and instruction copy. These helpers are
+ * the only route through which blind surfaces render cup identity, so the leak
+ * audit can stay focused.
  */
+
+/** True when a session is blind and its coffee identities have not yet been revealed. */
+val SavedSession.isBlindHidden: Boolean
+    get() = blind && revealedAtMs == null
 
 /** A blind cup as shown to the user: a position, nothing else. */
 data class BlindCupDisplay(
@@ -22,7 +26,7 @@ data class BlindCupDisplay(
 
 /**
  * Renders every coffee in a plan as a position-only display object, dropping
- * names, colours and labels entirely.
+ * names, roasters, colours and labels entirely.
  */
 fun List<CoffeeEntry>.blindedByPosition(): List<BlindCupDisplay> =
     indices.map { BlindCupDisplay(position = it + 1) }

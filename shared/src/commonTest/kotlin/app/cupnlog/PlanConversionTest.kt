@@ -157,8 +157,8 @@ class PlanConversionTest {
                 cupSizeMl = 180,
                 cupCount = 2,
                 coffees = listOf(
-                    CoffeeEntry(name = "Ethiopia Guji", label = "A", colorArgb = CupColors.palette[1]),
-                    CoffeeEntry(name = "Kenya Nyeri", label = "B", colorArgb = CupColors.palette[2]),
+                    CoffeeEntry(name = "Ethiopia Guji", roaster = "Onyx", label = "A", colorArgb = CupColors.palette[1]),
+                    CoffeeEntry(name = "Kenya Nyeri", roaster = "La Cabra", label = "B", colorArgb = CupColors.palette[2]),
                 ),
                 sessionName = "Morning Table",
                 blind = true,
@@ -171,7 +171,9 @@ class PlanConversionTest {
         assertEquals(2, draft.cupCount)
         assertEquals(CuppingDraft.MAX_CUPS, draft.coffees.size)
         assertEquals("Ethiopia Guji", draft.coffees[0].name)
+        assertEquals("Onyx", draft.coffees[0].roaster)
         assertEquals("A", draft.coffees[0].label)
+        assertEquals("La Cabra", draft.coffees[1].roaster)
         assertEquals("Morning Table (copy)", draft.sessionName)
         assertTrue(draft.blind)
 

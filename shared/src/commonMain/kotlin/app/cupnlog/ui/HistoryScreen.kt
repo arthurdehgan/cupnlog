@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.cupnlog.data.SavedSession
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
+import app.cupnlog.data.isBlindHidden
 import app.cupnlog.ui.components.ConfirmDialog
 import app.cupnlog.ui.components.formatDateTime
 import app.cupnlog.ui.components.sessionSummary
@@ -63,6 +65,33 @@ fun HistoryScreen(vm: CuppingViewModel) {
                 navigationIcon = {
                     IconButton(onClick = { vm.handleBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    Surface(
+                        onClick = { vm.openCoffeeLibrary(Screen.History) },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.padding(end = 12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalCafe,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                "Coffees",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 },
             )
@@ -140,7 +169,7 @@ fun HistoryScreen(vm: CuppingViewModel) {
 @Composable
 private fun HistoryItem(session: SavedSession, onClick: () -> Unit, onDelete: () -> Unit) {
     val isPlanned = session.status == SessionStatus.PLANNED
-    val blindHidden = session.blind && session.revealedAtMs == null
+    val blindHidden = session.isBlindHidden
     val hasName = session.plan.sessionName.isNotBlank() && !blindHidden
 
     Surface(

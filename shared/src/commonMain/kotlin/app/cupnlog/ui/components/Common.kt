@@ -292,9 +292,15 @@ private fun CoffeeLine(position: Int, coffee: CoffeeEntry, rating: CupRating?) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Position ${position + 1}",
+                    if (coffee.displayRoaster.isNotBlank()) {
+                        "${coffee.displayRoaster} \u00b7 Position ${position + 1}"
+                    } else {
+                        "Position ${position + 1}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(

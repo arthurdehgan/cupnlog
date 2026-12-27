@@ -37,9 +37,9 @@ class ShareCodecTest {
     // ------------------------------------------------------------------
 
     private val coffees = listOf(
-        CoffeeEntry(name = "Ethiopia", label = "1", colorArgb = 0xFFFF5252L),
+        CoffeeEntry(name = "Ethiopia", roaster = "Onyx", label = "1", colorArgb = 0xFFFF5252L),
         CoffeeEntry(name = "", label = "2", colorArgb = 0xFFFF9800L),
-        CoffeeEntry(name = "Kenya AA", label = "", colorArgb = 0xFF43A047L),
+        CoffeeEntry(name = "Kenya AA", roaster = "La Cabra", label = "", colorArgb = 0xFF43A047L),
     )
 
     private fun session(
@@ -247,6 +247,12 @@ class ShareCodecTest {
             ShareError.INVALID_DATA,
             decodeError(
                 payload("""{"v":1,"kind":"setup","sid":"x","ml":150,"cups":1,"co":[{"n":"${"x".repeat(41)}","c":1}]}"""),
+            ),
+        )
+        assertEquals(
+            ShareError.INVALID_DATA,
+            decodeError(
+                payload("""{"v":1,"kind":"setup","sid":"x","ml":150,"cups":1,"co":[{"r":"${"r".repeat(41)}","c":1}]}"""),
             ),
         )
         assertEquals(
@@ -507,6 +513,27 @@ class ShareCodecTest {
         assertTrue(decoded.revealed)
         assertEquals(3, decoded.revealCoffees?.size)
         assertEquals("Ethiopia", decoded.revealCoffees?.get(0)?.name)
+        assertEquals("Onyx", decoded.revealCoffees?.get(0)?.roaster)
+        assertEquals("La Cabra", decoded.revealCoffees?.get(2)?.roaster)
+    }
+
+    @Test
+    fun legacySetupWithoutRoaster_decodesEmptyAndEightRoasteredCupsFitQr() {
+        val legacy = """{"v":1,"kind":"setup","sid":"s1","ml":150,"cups":1,"co":[{"n":"Ethiopia","l":"1","c":1}]}"""
+        val legacyDecoded = decodeSetup(payload(legacy))
+        assertEquals("", legacyDecoded.coffees.single().roaster)
+
+        val eightCoffees = CupColors.palette.mapIndexed { idx, color ->
+            CoffeeEntry(
+                name = "Single Origin Lot ${idx + 1}",
+                roaster = "Specialty Roaster ${idx + 1}",
+                label = (idx + 1).toString(),
+                colorArgb = color,
+            )
+        }
+        val encode = encoded(session(cupCount = 8, coffees = eightCoffees))
+        assertTrue(encode.fitsQr, "8-cup roastered URL length ${encode.url.length} exceeded QR guard")
+        assertEquals(eightCoffees, decodeSetup(encode.url).coffees)
     }
 
     @Test

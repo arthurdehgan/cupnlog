@@ -76,7 +76,8 @@ object ShareCodec {
     /** Envelope version this codec speaks; anything else is rejected. */
     const val VERSION = 1
 
-    private const val NAME_MAX = 40
+    private const val NAME_MAX = CoffeeEntry.MAX_NAME_LENGTH
+    private const val ROASTER_MAX = CoffeeEntry.MAX_ROASTER_LENGTH
     private const val SID_MAX = 64
     private const val HOST_MAX = 40
     private const val RATER_ID_MAX = 64
@@ -281,6 +282,8 @@ object ShareCodec {
 
     private fun encodeCoffeeEntry(coffee: CoffeeEntry): JsonObject = buildJsonObject {
         if (coffee.name.isNotBlank()) put("n", coffee.name.take(NAME_MAX))
+        val roaster = coffee.roaster.trim().take(ROASTER_MAX)
+        if (roaster.isNotBlank()) put("r", roaster)
         if (coffee.label.isNotBlank()) put("l", coffee.label.take(CoffeeEntry.MAX_LABEL_LENGTH))
         put("c", JsonPrimitive(coffee.colorArgb))
     }
@@ -492,6 +495,8 @@ object ShareCodec {
     private fun decodeCoffeeEntry(entry: JsonObject): CoffeeEntry {
         val name = entry.optString("n")
         if (name.length > NAME_MAX) throw ShareException(ShareError.INVALID_DATA)
+        val roaster = entry.optString("r")
+        if (roaster.length > ROASTER_MAX) throw ShareException(ShareError.INVALID_DATA)
         val label = entry.optString("l")
         if (label.length > CoffeeEntry.MAX_LABEL_LENGTH) throw ShareException(ShareError.INVALID_DATA)
         val color = entry.optLong("c", Long.MIN_VALUE)
@@ -500,6 +505,7 @@ object ShareCodec {
         if (color !in 0L..0xFFFFFFFFL) throw ShareException(ShareError.INVALID_DATA)
         return CoffeeEntry(
             name = name.trim(),
+            roaster = roaster.trim(),
             label = label.trim(),
             colorArgb = color,
         )

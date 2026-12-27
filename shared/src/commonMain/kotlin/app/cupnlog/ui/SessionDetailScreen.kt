@@ -49,6 +49,7 @@ import app.cupnlog.data.CuppingMath
 import app.cupnlog.data.SessionOrigin
 import app.cupnlog.data.SessionStatus
 import app.cupnlog.data.canDuplicateSetup
+import app.cupnlog.data.isBlindHidden
 import app.cupnlog.ui.components.BlindCoffeeListCard
 import app.cupnlog.ui.components.CoffeeListCard
 import app.cupnlog.ui.components.ComparisonCard
@@ -61,6 +62,10 @@ import app.cupnlog.ui.components.formatDateTime
 fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
     val history by vm.history.collectAsState()
     val myId by vm.myId.collectAsState()
+    val screen by vm.screen.collectAsState()
+    val currentDetailScreen = (screen as? Screen.SessionDetail)
+        ?.takeIf { it.sessionId == sessionId }
+        ?: Screen.SessionDetail(sessionId)
     val session = history.firstOrNull { it.id == sessionId }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmReveal by remember { mutableStateOf(false) }
@@ -115,7 +120,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                 actions = {
                     if (!planned && session.plan.cupCount > 0) {
                         Surface(
-                            onClick = { vm.openEditSavedRatings(session.id) },
+                            onClick = { vm.openEditSavedRatings(session.id, currentDetailScreen) },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -198,7 +203,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                         modifier = Modifier.padding(16.dp),
                     )
                 }
-            } else if (session.blind && session.revealedAtMs == null) {
+            } else if (session.isBlindHidden) {
                 if (session.ratings.isNotEmpty()) {
                     Text(
                         if (session.origin == SessionOrigin.JOINED) {
@@ -245,7 +250,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                             onClick = {
                                 vm.openIdentifyCups(
                                     session.id,
-                                    Screen.SessionDetail(session.id),
+                                    currentDetailScreen,
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -261,7 +266,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                             onClick = {
                                 vm.openIdentifyCups(
                                     session.id,
-                                    Screen.SessionDetail(session.id),
+                                    currentDetailScreen,
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -290,9 +295,9 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
                 Button(
                     onClick = {
                         if (session.origin == SessionOrigin.JOINED) {
-                            vm.openSendRatings(session.id, Screen.SessionDetail(session.id))
+                            vm.openSendRatings(session.id, currentDetailScreen)
                         } else {
-                            vm.openCollectRatings(session.id, Screen.SessionDetail(session.id))
+                            vm.openCollectRatings(session.id, currentDetailScreen)
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -325,7 +330,7 @@ fun SessionDetailScreen(vm: CuppingViewModel, sessionId: String) {
             if (session.canDuplicateSetup()) {
                 FilledTonalButton(
                     onClick = {
-                        vm.duplicateSetup(session.id, returnTo = Screen.SessionDetail(session.id))
+                        vm.duplicateSetup(session.id, returnTo = currentDetailScreen)
                     },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

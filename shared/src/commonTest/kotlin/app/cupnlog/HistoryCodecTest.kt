@@ -66,7 +66,7 @@ class HistoryCodecTest {
                 cupSizeMl = 200,
                 cupCount = 2,
                 coffees = listOf(
-                    CoffeeEntry(name = "Kenya", label = "3", colorArgb = 0xFF123456L),
+                    CoffeeEntry(name = "Kenya", roaster = "Onyx", label = "3", colorArgb = 0xFF123456L),
                     CoffeeEntry(),
                 ),
                 blind = true,
@@ -276,6 +276,39 @@ class HistoryCodecTest {
         assertNull(rating.aroma)
         assertNull(rating.flavor)
         assertEquals(8, rating.overall)
+    }
+
+    @Test
+    fun roaster_round_trips_omits_blank_and_caps_length() {
+        val blank = SavedSession(
+            id = "r-blank",
+            createdAtMs = 1L,
+            plan = app.cupnlog.data.CuppingPlan(
+                cupSizeMl = 200,
+                cupCount = 1,
+                coffees = listOf(CoffeeEntry(name = "Ethiopia", roaster = "   ", label = "1")),
+            ),
+        )
+        val blankEncoded = HistoryCodec.encode(listOf(blank))
+        assertTrue(!blankEncoded.contains("\"roaster\""))
+        assertEquals("", HistoryCodec.decode(blankEncoded).single().plan.coffees.single().roaster)
+
+        val longRoaster = "R".repeat(CoffeeEntry.MAX_ROASTER_LENGTH + 15)
+        val withRoaster = SavedSession(
+            id = "r-long",
+            createdAtMs = 2L,
+            plan = app.cupnlog.data.CuppingPlan(
+                cupSizeMl = 200,
+                cupCount = 1,
+                coffees = listOf(CoffeeEntry(name = "Ethiopia", roaster = "  $longRoaster  ", label = "1")),
+            ),
+        )
+        val decoded = HistoryCodec.decode(HistoryCodec.encode(listOf(withRoaster))).single()
+        assertEquals("R".repeat(CoffeeEntry.MAX_ROASTER_LENGTH), decoded.plan.coffees.single().roaster)
+
+        val nullJson = """[{"id":"r-null","createdAt":3,"cupSizeMl":200,"cupCount":1,
+            "coffees":[{"name":"Kenya","roaster":null,"label":"1","color":1}]}]"""
+        assertEquals("", HistoryCodec.decode(nullJson).single().plan.coffees.single().roaster)
     }
 
     @Test

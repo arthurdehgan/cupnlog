@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,7 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -38,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -60,11 +65,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CoffeeLibrary
+import app.cupnlog.data.CoffeeSuggestion
 import app.cupnlog.data.CupColors
 import app.cupnlog.data.CuppingDraft
 import app.cupnlog.data.CuppingMath
+import app.cupnlog.data.RatingAverages
 import app.cupnlog.data.invalidLabelIndices
 import app.cupnlog.ui.components.SwatchCircle
+
+private sealed interface LibraryPickerTarget {
+    data class FillSlot(val index: Int) : LibraryPickerTarget
+    data object AppendCup : LibraryPickerTarget
+}
 
 /**
  * Unified single-screen cupping setup: session name, blind toggle, cup size
@@ -75,22 +88,13 @@ import app.cupnlog.ui.components.SwatchCircle
 @Composable
 fun SetupScreen(vm: CuppingViewModel) {
     val draft by vm.draft.collectAsState()
-    val history by vm.history.collectAsState()
+    val coffeeSuggestions by vm.coffeeSuggestions.collectAsState()
+    val knownRoasters by vm.knownRoasters.collectAsState()
     val visibleCoffees = draft.coffees.take(draft.cupCount)
     val invalidLabels = visibleCoffees.invalidLabelIndices()
     var activeIndex by remember { mutableStateOf(0) }
+    var libraryPickerTarget by remember { mutableStateOf<LibraryPickerTarget?>(null) }
     val clampedActive = activeIndex.coerceIn(0, (draft.cupCount - 1).coerceAtLeast(0))
-
-    val knownCoffeeNames = remember(history) {
-        history.asSequence()
-            .filter { !it.blind || it.revealedAtMs != null }
-            .flatMap { it.plan.coffees.asSequence() }
-            .map { it.name.trim() }
-            .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
-            .take(30)
-            .toList()
-    }
 
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -346,18 +350,27 @@ fun SetupScreen(vm: CuppingViewModel) {
                         },
                     )
                 } else {
-                    val usedNames = visibleCoffees
+                    val usedKeys = visibleCoffees
                         .mapIndexedNotNull { i, entry ->
-                            if (i == idx) null else entry.name.trim().lowercase().takeIf { it.isNotEmpty() }
+                            if (i == idx) null else CoffeeLibrary.identityKey(entry)
                         }
                         .toSet()
-                    val query = coffee.name.trim()
-                    val suggestions = remember(knownCoffeeNames, query, usedNames) {
-                        knownCoffeeNames.filter { candidate ->
-                            val lower = candidate.lowercase()
-                            lower !in usedNames &&
-                                !candidate.equals(query, ignoreCase = true) &&
-                                (query.isEmpty() || candidate.contains(query, ignoreCase = true))
+                    val currentKey = CoffeeLibrary.identityKey(coffee)
+                    val nameQuery = coffee.name.trim()
+                    val filteredCoffeeSuggestions = remember(coffeeSuggestions, nameQuery, usedKeys, currentKey) {
+                        coffeeSuggestions.filter { candidate ->
+                            candidate.key !in usedKeys &&
+                                candidate.key != currentKey &&
+                                (nameQuery.isEmpty() ||
+                                    candidate.name.contains(nameQuery, ignoreCase = true) ||
+                                    candidate.roaster.contains(nameQuery, ignoreCase = true))
+                        }.take(5)
+                    }
+                    val roasterQuery = coffee.roaster.trim()
+                    val filteredRoasters = remember(knownRoasters, roasterQuery) {
+                        knownRoasters.filter { candidate ->
+                            !candidate.equals(roasterQuery, ignoreCase = true) &&
+                                (roasterQuery.isEmpty() || candidate.contains(roasterQuery, ignoreCase = true))
                         }.take(5)
                     }
 
@@ -367,8 +380,13 @@ fun SetupScreen(vm: CuppingViewModel) {
                         coffee = coffee,
                         isInvalid = isInvalid,
                         canRemove = canRemove,
-                        suggestions = suggestions,
+                        hasLibraryItems = coffeeSuggestions.isNotEmpty(),
+                        coffeeSuggestions = filteredCoffeeSuggestions,
+                        roasterSuggestions = filteredRoasters,
                         onNameChange = { vm.setCoffeeName(idx, it) },
+                        onRoasterChange = { vm.setCoffeeRoaster(idx, it) },
+                        onPickSuggestion = { s -> vm.applyLibraryCoffeeToDraft(idx, s.name, s.roaster) },
+                        onOpenLibrary = { libraryPickerTarget = LibraryPickerTarget.FillSlot(idx) },
                         onLabelChange = { vm.setCoffeeLabel(idx, it.take(CoffeeEntry.MAX_LABEL_LENGTH)) },
                         onColorSelect = { vm.setCoffeeColor(idx, it) },
                         onRemove = {
@@ -383,35 +401,90 @@ fun SetupScreen(vm: CuppingViewModel) {
 
             if (draft.cupCount < CuppingDraft.MAX_CUPS) {
                 val primaryColor = MaterialTheme.colorScheme.primary
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .drawBehind {
-                            drawRoundRect(
-                                color = primaryColor,
-                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                                style = Stroke(
-                                    width = 1.5.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
-                                ),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = primaryColor,
+                                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                                    style = Stroke(
+                                        width = 1.5.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f),
+                                    ),
+                                )
+                            }
+                            .clickable { activeIndex = vm.addDraftCoffee() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Add coffee",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryColor,
+                        )
+                    }
+                    if (coffeeSuggestions.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = { libraryPickerTarget = LibraryPickerTarget.AppendCup },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalCafe,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "From library",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        .clickable { activeIndex = vm.addDraftCoffee() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Add coffee",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = primaryColor,
-                    )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    libraryPickerTarget?.let { target ->
+        val onTableKeys = remember(visibleCoffees) {
+            visibleCoffees.mapNotNull { CoffeeLibrary.identityKey(it) }.toSet()
+        }
+        CoffeeLibraryPickerDialog(
+            suggestions = coffeeSuggestions,
+            onTableKeys = onTableKeys,
+            onSelect = { suggestion ->
+                when (target) {
+                    is LibraryPickerTarget.FillSlot -> {
+                        vm.applyLibraryCoffeeToDraft(target.index, suggestion.name, suggestion.roaster)
+                    }
+                    LibraryPickerTarget.AppendCup -> {
+                        activeIndex = vm.addLibraryCoffeeToDraft(
+                            name = suggestion.name,
+                            roaster = suggestion.roaster,
+                            preferredColorArgb = suggestion.lastColorArgb,
+                        )
+                    }
+                }
+                libraryPickerTarget = null
+            },
+            onDismiss = { libraryPickerTarget = null },
+        )
     }
 }
 
@@ -531,7 +604,15 @@ private fun CollapsedCoffeeCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "$glazeName \u00b7 Label ${coffee.displayLabel.ifBlank { "?" }}",
+                    buildString {
+                        if (coffee.displayRoaster.isNotBlank()) {
+                            append(coffee.displayRoaster)
+                            append(" \u00b7 ")
+                        }
+                        append(glazeName)
+                        append(" \u00b7 Label ")
+                        append(coffee.displayLabel.ifBlank { "?" })
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -573,8 +654,13 @@ private fun ExpandedCoffeeCard(
     coffee: CoffeeEntry,
     isInvalid: Boolean,
     canRemove: Boolean,
-    suggestions: List<String>,
+    hasLibraryItems: Boolean,
+    coffeeSuggestions: List<CoffeeSuggestion>,
+    roasterSuggestions: List<String>,
     onNameChange: (String) -> Unit,
+    onRoasterChange: (String) -> Unit,
+    onPickSuggestion: (CoffeeSuggestion) -> Unit,
+    onOpenLibrary: () -> Unit,
     onLabelChange: (String) -> Unit,
     onColorSelect: (Long) -> Unit,
     onRemove: () -> Unit,
@@ -614,20 +700,41 @@ private fun ExpandedCoffeeCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (canRemove) {
-                    Surface(
-                        onClick = onRemove,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            "Remove",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasLibraryItems) {
+                        Surface(
+                            onClick = onOpenLibrary,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                "Library",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    if (canRemove) {
+                        Surface(
+                            onClick = onRemove,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                "Remove",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -656,28 +763,67 @@ private fun ExpandedCoffeeCard(
                     isError = isInvalid,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
-                        imeAction = if (index < cupCount - 1) ImeAction.Next else ImeAction.Done,
+                        imeAction = ImeAction.Next,
                     ),
                     modifier = Modifier.width(86.dp),
                 )
             }
 
-            if (suggestions.isNotEmpty()) {
+            if (coffeeSuggestions.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    suggestions.forEach { suggestion ->
+                    coffeeSuggestions.forEach { suggestion ->
                         Surface(
-                            onClick = { onNameChange(suggestion) },
+                            onClick = { onPickSuggestion(suggestion) },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Text(
-                                text = suggestion,
+                                text = suggestion.chipLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = coffee.roaster,
+                onValueChange = onRoasterChange,
+                label = { Text("Roaster (optional)") },
+                placeholder = { Text("e.g. Onyx, La Cabra") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = if (index < cupCount - 1) ImeAction.Next else ImeAction.Done,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (roasterSuggestions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    roasterSuggestions.forEach { roaster ->
+                        Surface(
+                            onClick = { onRoasterChange(roaster) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Text(
+                                text = roaster,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -704,4 +850,140 @@ private fun ExpandedCoffeeCard(
             }
         }
     }
+}
+
+@Composable
+private fun CoffeeLibraryPickerDialog(
+    suggestions: List<CoffeeSuggestion>,
+    onTableKeys: Set<app.cupnlog.data.CoffeeIdentityKey>,
+    onSelect: (CoffeeSuggestion) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(suggestions, query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            suggestions
+        } else {
+            suggestions.filter { s ->
+                s.name.contains(trimmed, ignoreCase = true) ||
+                    s.roaster.contains(trimmed, ignoreCase = true)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pick from coffee library") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search coffee or roaster") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (filtered.isEmpty()) {
+                    Text(
+                        "No matching coffees.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        filtered.forEach { suggestion ->
+                            val isOnTable = suggestion.key in onTableKeys
+                            val metaText = buildString {
+                                if (suggestion.roaster.isNotBlank()) {
+                                    append(suggestion.roaster)
+                                }
+                                if (suggestion.cuppedCount > 0) {
+                                    if (isNotEmpty()) append(" \u00b7 ")
+                                    append("${suggestion.cuppedCount} cupping")
+                                    if (suggestion.cuppedCount != 1) append('s')
+                                }
+                                if (suggestion.averageOverall != null) {
+                                    if (isNotEmpty()) append(" \u00b7 ")
+                                    append("Avg ${RatingAverages.formatAverage(suggestion.averageOverall)}")
+                                }
+                            }
+                            Surface(
+                                onClick = { onSelect(suggestion) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SwatchCircle(
+                                        colorArgb = suggestion.lastColorArgb,
+                                        size = 22.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = suggestion.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (metaText.isNotEmpty()) {
+                                            Text(
+                                                text = metaText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (isOnTable) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        ) {
+                                            Text(
+                                                "On table",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }

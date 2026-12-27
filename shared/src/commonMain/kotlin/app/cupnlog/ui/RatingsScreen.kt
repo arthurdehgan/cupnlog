@@ -137,6 +137,10 @@ fun EditSavedRatingsScreen(vm: CuppingViewModel, sessionId: String) {
     val ratings by vm.editingSavedRatings.collectAsState()
     val ratingMode by vm.ratingMode.collectAsState()
     val scaQualityTerms by vm.scaQualityTerms.collectAsState()
+    val screen by vm.screen.collectAsState()
+    val currentEditScreen = (screen as? Screen.EditSavedRatings)
+        ?.takeIf { it.sessionId == sessionId }
+        ?: Screen.EditSavedRatings(sessionId)
     val session = history.firstOrNull { it.id == sessionId }
 
     if (session == null || session.plan.cupCount == 0) {
@@ -164,7 +168,7 @@ fun EditSavedRatingsScreen(vm: CuppingViewModel, sessionId: String) {
         bannerText = "Editing saved ratings",
         showSaveButton = true,
         onBack = { vm.handleBack() },
-        onOpenSettings = { vm.openSettings(Screen.EditSavedRatings(sessionId)) },
+        onOpenSettings = { vm.openSettings(currentEditScreen) },
         onSelectMode = { vm.setRatingMode(it) },
         onScore = { cup, field, value -> vm.setSavedRatingScore(cupCount, cup, field, value) },
         onToggleDescriptor = { cup, field, id -> vm.toggleSavedRatingDescriptor(cupCount, cup, field, id) },

@@ -1,8 +1,10 @@
 package app.cupnlog.data
 
-/** One cupping cup: what it is called, the label written under it, and its colour. */
+/** One cupping cup: name, optional roaster, label under the cup, and colour. */
 data class CoffeeEntry(
     val name: String = "",
+    /** Optional roaster name; blank when unset. */
+    val roaster: String = "",
     /** Short label under the cup (a number or short text, e.g. "3" or "ESP1"); blank = none. */
     val label: String = "",
     /** ARGB colour as a Long, e.g. 0xFFE53935L. */
@@ -11,6 +13,10 @@ data class CoffeeEntry(
     val displayName: String
         get() = if (name.isBlank()) FALLBACK_NAME else name
 
+    /** Trimmed roaster name; blank when none was set. */
+    val displayRoaster: String
+        get() = roaster.trim()
+
     /** The label as shown inside the swatch; blank when none was set. */
     val displayLabel: String
         get() = label.trim()
@@ -18,6 +24,8 @@ data class CoffeeEntry(
     companion object {
         const val FALLBACK_NAME = "Unnamed coffee"
         const val FALLBACK_COLOR = 0xFF90A4AEL
+        const val MAX_NAME_LENGTH = 40
+        const val MAX_ROASTER_LENGTH = 40
         /** Labels must stay short enough to fit inside the swatch circle. */
         const val MAX_LABEL_LENGTH = 6
     }

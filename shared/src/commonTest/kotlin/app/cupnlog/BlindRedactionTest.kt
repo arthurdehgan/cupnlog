@@ -1,9 +1,14 @@
 package app.cupnlog
 
 import app.cupnlog.data.CoffeeEntry
+import app.cupnlog.data.CuppingPlan
+import app.cupnlog.data.SavedSession
 import app.cupnlog.data.blindDoneInstruction
 import app.cupnlog.data.blindedByPosition
+import app.cupnlog.data.isBlindHidden
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.Test
 
 /** Blind redaction helpers: visible identity is position only, never any metadata. */
@@ -12,12 +17,25 @@ class BlindRedactionTest {
     @Test
     fun blind_display_shows_positions_only() {
         val coffees = listOf(
-            CoffeeEntry(name = "Ethiopia", label = "7", colorArgb = 0xFFFF5252L),
-            CoffeeEntry(name = "", label = "2", colorArgb = 0xFF43A047L),
-            CoffeeEntry(name = "Kenya", label = "", colorArgb = 0xFF42A5F5L),
+            CoffeeEntry(name = "Ethiopia", roaster = "Onyx", label = "7", colorArgb = 0xFFFF5252L),
+            CoffeeEntry(name = "", roaster = "La Cabra", label = "2", colorArgb = 0xFF43A047L),
+            CoffeeEntry(name = "Kenya", roaster = "Tim Wendelboe", label = "", colorArgb = 0xFF42A5F5L),
         )
         val blind = coffees.blindedByPosition()
         assertEquals(listOf("Cup 1", "Cup 2", "Cup 3"), blind.map { it.label })
+        assertTrue(blind.none { it.label.contains("Onyx") || it.label.contains("La Cabra") })
+    }
+
+    @Test
+    fun isBlindHidden_tracks_blind_and_reveal_state() {
+        val plan = CuppingPlan(cupSizeMl = 200, cupCount = 1, coffees = listOf(CoffeeEntry(name = "A", roaster = "R")))
+        val visible = SavedSession(id = "1", createdAtMs = 1L, plan = plan, blind = false, revealedAtMs = null)
+        val hidden = SavedSession(id = "2", createdAtMs = 2L, plan = plan.copy(blind = true), blind = true, revealedAtMs = null)
+        val revealed = hidden.copy(id = "3", revealedAtMs = 10L)
+
+        assertFalse(visible.isBlindHidden)
+        assertTrue(hidden.isBlindHidden)
+        assertFalse(revealed.isBlindHidden)
     }
 
     @Test

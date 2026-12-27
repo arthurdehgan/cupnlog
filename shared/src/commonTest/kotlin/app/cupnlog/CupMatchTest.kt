@@ -20,7 +20,12 @@ import kotlin.test.Test
 class CupMatchTest {
 
     private fun coffee(index: Int, label: String = (index + 1).toString()) =
-        CoffeeEntry(name = "Coffee ${index + 1}", label = label, colorArgb = CupColors.palette[index])
+        CoffeeEntry(
+            name = "Coffee ${index + 1}",
+            roaster = "Roaster ${index + 1}",
+            label = label,
+            colorArgb = CupColors.palette[index],
+        )
 
     private fun doneBlindSession(labels: List<String>) = SavedSession(
         id = "blind-1",
