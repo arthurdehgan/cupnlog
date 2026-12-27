@@ -1,0 +1,1 @@
+SCA quality descriptors and a 3-tier Flavour Wheel picker replace free-text notes, with group consensus tags and per-attribute averages on results. Adds a roaster field and Coffee Library, an untimed pre-pour Dry aroma step, theme mode (system/light/dark), a guest cupping guide, and a redesigned cupping UI.
